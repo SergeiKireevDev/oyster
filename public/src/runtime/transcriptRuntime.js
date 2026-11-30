@@ -1,4 +1,5 @@
 import { createFrameScheduler } from "../lib/frameScheduler.js";
+import { userMessageText } from "../lib/messageUtils.js";
 import { loadCanonicalTranscript } from "../lib/transcriptReloadActions.js";
 
 export const TRANSCRIPT_PAGE_SIZE = 80;
@@ -116,10 +117,42 @@ export function filterReplayEvents(events, assistantAlreadyRendered) {
   return events.filter((event) => !(( ["message_start", "message_update", "message_end"].includes(event.type) && event.message?.role === "assistant") || ["tool_execution_start", "tool_execution_update", "tool_execution_end"].includes(event.type)));
 }
 
+// A buffered prompt and its copy in the loaded transcript carry the same time, give or take clock rounding.
+const SAME_PROMPT_WINDOW_MS = 10_000;
+
+/**
+ * Drop the buffered user messages that `messages`, the transcript loaded while
+ * they were held back, already contains. A prompt sent while a session is
+ * opening (a thread's first question is queued by the server the moment the
+ * thread exists) arrives as a live event and is also part of the transcript
+ * fetched a moment later: drawing both shows it twice. A loaded message
+ * accounts for one buffered event; with no times to compare, only the newest
+ * loaded user message can be the buffered one.
+ */
+export function dropLoadedUserMessages(events, messages) {
+  const loaded = (Array.isArray(messages) ? messages : []).filter((message) => message?.role === "user");
+  const newest = loaded.at(-1);
+  const claimed = new Set();
+  return events.filter((event) => {
+    const message = event?.message;
+    if (event?.type !== "message_start" || message?.role !== "user") return true;
+    const text = userMessageText(message);
+    const time = comparableTimestamp(message);
+    const match = loaded.find((candidate) => {
+      if (claimed.has(candidate) || userMessageText(candidate) !== text) return false;
+      const candidateTime = comparableTimestamp(candidate);
+      return time === null || candidateTime === null ? candidate === newest : Math.abs(time - candidateTime) <= SAME_PROMPT_WINDOW_MS;
+    });
+    if (!match) return true;
+    claimed.add(match);
+    return false;
+  });
+}
+
 export async function reconcileTranscriptReload({ messages, render, setReplaying, takeBufferedEvents, flushBufferedEvents, afterRender }) {
   const rendered = render(messages);
   setReplaying(false);
-  flushBufferedEvents(takeBufferedEvents());
+  flushBufferedEvents(dropLoadedUserMessages(takeBufferedEvents(), messages));
   const complete = await rendered;
   if (complete) await afterRender();
   return complete;

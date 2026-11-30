@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { annotateTranscriptEntries, createAgentCompletionController, createAgentStartController, createAssistantStream, createCanonicalTranscriptController, createPermalinkController, createReplayBufferFlusher, createReplayUiState, createDebouncedTranscriptSyncController, createRenderJobs, createTailFirstTranscriptRenderer, createTranscriptAfterRenderController, createTranscriptEntryFocusController, createTranscriptPermalinkRuntime, createTranscriptStreamEventHandler, createTranscriptSyncScheduler, createToolCardRegistry, createTranscriptScrollAdapter, fetchDurableTranscript, findTranscriptEntryForElement, flashTranscriptElement, focusTranscriptSnippet, filterReplayEvents, isComposerReadyForSend, resolveTranscriptEntryId, loadDurableCanonicalTranscript, mergeClaudeTranscriptMessages, REPLAY_GATED_EVENT_TYPES, reconcileTranscriptReload } from "../public/src/runtime/transcriptRuntime.js";
+import { annotateTranscriptEntries, createAgentCompletionController, createAgentStartController, createAssistantStream, createCanonicalTranscriptController, createPermalinkController, createReplayBufferFlusher, createReplayUiState, createDebouncedTranscriptSyncController, createRenderJobs, createTailFirstTranscriptRenderer, createTranscriptAfterRenderController, createTranscriptEntryFocusController, createTranscriptPermalinkRuntime, createTranscriptStreamEventHandler, createTranscriptSyncScheduler, createToolCardRegistry, createTranscriptScrollAdapter, dropLoadedUserMessages, fetchDurableTranscript, findTranscriptEntryForElement, flashTranscriptElement, focusTranscriptSnippet, filterReplayEvents, isComposerReadyForSend, resolveTranscriptEntryId, loadDurableCanonicalTranscript, mergeClaudeTranscriptMessages, REPLAY_GATED_EVENT_TYPES, reconcileTranscriptReload } from "../public/src/runtime/transcriptRuntime.js";
 import { backfillTranscriptTurns } from "../public/src/lib/transcriptBackfill.js";
 import { splitTurns, takeTailChunk } from "../public/src/lib/transcriptUtils.js";
 
@@ -136,6 +136,34 @@ test("reload reconciliation releases buffered events only after rendering begins
   });
   assert.equal(complete, true);
   assert.deepEqual(calls, [["render", [1]], ["replay", false], ["flush", ["event"]], ["after"]]);
+});
+
+test("a prompt buffered while its session loads is not drawn again when the loaded transcript holds it", async () => {
+  const start = (content, timestamp) => ({ type: "message_start", message: { role: "user", content, ...(timestamp === undefined ? {} : { timestamp }) } });
+  const loaded = [
+    { role: "user", content: "continue", timestamp: 1_000 },
+    { role: "assistant", content: [{ type: "text", text: "done" }], timestamp: 2_000 },
+    { role: "user", content: [{ type: "text", text: "Why?" }], entryTimestamp: "1970-01-01T00:01:00.000Z" },
+  ];
+  const reply = { type: "message_start", message: { role: "assistant", content: [] } };
+  const ended = { type: "message_end", message: { role: "user", content: "Why?", timestamp: 60_400 } };
+
+  // The thread's first question: queued by the server, buffered as an event, and already in the loaded page.
+  assert.deepEqual(dropLoadedUserMessages([start("Why?", 60_400), ended, reply], loaded), [ended, reply]);
+  // One loaded message accounts for one event; a prompt sent after the transcript was read is kept.
+  assert.deepEqual(dropLoadedUserMessages([start("Why?", 60_400), start("Why?", 61_000)], loaded), [start("Why?", 61_000)]);
+  assert.deepEqual(dropLoadedUserMessages([start("continue", 90_000), start("Something new", 60_400)], loaded), [start("continue", 90_000), start("Something new", 60_400)]);
+  // Without a time to compare, only the newest loaded user message can be the buffered one.
+  assert.deepEqual(dropLoadedUserMessages([start("Why?")], loaded), []);
+  assert.deepEqual(dropLoadedUserMessages([start("continue")], loaded), [start("continue")]);
+  assert.deepEqual(dropLoadedUserMessages(["event", { type: "response" }], null), ["event", { type: "response" }]);
+
+  const flushed = [];
+  await reconcileTranscriptReload({
+    messages: loaded, render: () => Promise.resolve(true), setReplaying: () => {}, afterRender: () => {},
+    takeBufferedEvents: () => [start("Why?", 60_400), reply], flushBufferedEvents: (events) => flushed.push(...events),
+  });
+  assert.deepEqual(flushed, [reply]);
 });
 
 test("agent start controller marks the transcript busy", () => {

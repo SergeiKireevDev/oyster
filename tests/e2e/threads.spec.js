@@ -67,6 +67,23 @@ async function expectThreadAnswered(page, question) {
   await agentIdle(page);
 }
 
+/**
+ * Record the most user messages the transcript ever shows at once from now on.
+ * A message drawn twice is corrected by the next transcript reload, so only a
+ * running maximum catches it.
+ */
+async function watchUserMessages(page) {
+  await page.evaluate(() => {
+    const transcript = document.querySelector("#messages");
+    const count = () => transcript.querySelectorAll('[data-role="user"]').length;
+    window.__threadsSpecMostUserMessages = count();
+    new MutationObserver(() => {
+      window.__threadsSpecMostUserMessages = Math.max(window.__threadsSpecMostUserMessages, count());
+    }).observe(transcript, { childList: true, subtree: true });
+  });
+}
+const mostUserMessages = (page) => page.evaluate(() => window.__threadsSpecMostUserMessages);
+
 const threadSessions = async () => (await api("GET", "/sessions?all=1")).json.sessions.filter((session) => session.thread);
 
 test("a question about selected text opens a thread that lives inside its session", async ({ page }) => {
@@ -77,6 +94,7 @@ test("a question about selected text opens a thread that lives inside its sessio
   // Selecting text in a reply offers the three presets and a free-form question.
   await selectReplyText(page, "Supercalifragilistic");
   await expect(page.locator(".thread-question")).toHaveText(["Why?", "What?", "How?", "Other…"]);
+  await watchUserMessages(page);
   await ask(page, "Why?");
 
   // The thread replaces the transcript: where it hangs, what it is about, and only its own messages.
@@ -84,6 +102,8 @@ test("a question about selected text opens a thread that lives inside its sessio
   await expect(header(page).locator(".thread-quote")).toHaveText("Supercalifragilistic");
   await expectThreadAnswered(page, "Why? Explain the reasoning behind the quoted passage.");
   await expect(page.locator('#messages [data-role="user"]')).toHaveCount(1);
+  // The question was never drawn twice while the thread opened.
+  expect(await mostUserMessages(page)).toBe(1);
   expect(sessionPath(page)).not.toBe(rootPath);
 
   // It never becomes a session of its own in the list; its session's row stays the current one.
@@ -224,12 +244,14 @@ test("a Claude Code session forks from its end into a thread", async ({ page }) 
   }, { timeout: 30000 }).toBe(2);
 
   await selectReplyText(page, "explain the cache");
+  await watchUserMessages(page);
   await ask(page, "What?");
   await expect(header(page).locator(".thread-quote")).toHaveText("explain the cache");
   await expect(crumbs(page).last()).toHaveText("What?");
   // The fork carries the conversation: the mock echoes the thread's question back.
   await expect(page.locator(REPLY_TEXT).last()).toContainText("What does the quoted passage mean?");
   await agentIdle(page);
+  expect(await mostUserMessages(page)).toBe(1);
 
   // The thread's own session is listed once Claude's transcript for it has been mirrored.
   await expect.poll(async () => (await threadSessions()).length, { timeout: 30000 }).toBe(1);
