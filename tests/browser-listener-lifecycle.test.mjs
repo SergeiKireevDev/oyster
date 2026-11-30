@@ -29,6 +29,7 @@ test("every imperative browser or element listener module includes a cleanup pat
     "lib/harnessChooser.js",
     "lib/modalDomAdapters.js",
     "lib/modalHistoryController.js",
+    "lib/threadQuoteHighlights.js",
     "lib/tutorialDomAdapters.js",
     "runtime/carouselController.js",
     "runtime/eventControllers.js",

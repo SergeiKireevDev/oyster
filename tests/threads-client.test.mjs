@@ -524,29 +524,45 @@ test("a quoted passage is located across text nodes regardless of whitespace, on
 
 test("quote highlighting does nothing where the browser cannot paint custom highlights", () => {
   const node = { ownerDocument: { defaultView: {} } };
-  assert.deepEqual(highlightThreadQuotes(node, ["anything"]), {});
+  assert.deepEqual(highlightThreadQuotes(node, { quotes: ["anything"] }), {});
 });
 
-test("quote highlights mark the reply before the thread list and are removed with it", () => {
+test("quote highlights mark the reply before the thread list, link to their threads, and are removed with it", () => {
   const frames = [];
   const registered = new Map();
   class Highlight extends Set {}
   const textNode = { textContent: "The cache is invalidated first." };
+  const listeners = new Map();
+  const attributes = new Map();
   const reply = {
     ownerDocument: null,
+    style: { cursor: "" },
     querySelectorAll: () => [{}],
+    addEventListener: (type, listener) => listeners.set(type, listener),
+    removeEventListener: (type, listener) => { if (listeners.get(type) === listener) listeners.delete(type); },
+    setAttribute: (name, value) => attributes.set(name, value),
+    removeAttribute: (name) => attributes.delete(name),
   };
+  let selectionCollapsed = true;
   const documentTarget = {
     defaultView: {
       CSS: { highlights: registered }, Highlight,
       requestAnimationFrame: (callback) => { frames.push(callback); return frames.length; },
       cancelAnimationFrame() {},
     },
+    getSelection: () => ({ isCollapsed: selectionCollapsed }),
     createTreeWalker: () => { let done = false; return { nextNode: () => (done ? null : (done = true, textNode)) }; },
-    createRange: () => ({ setStart(node, offset) { this.start = [node, offset]; }, setEnd(node, offset) { this.end = [node, offset]; } }),
+    // Each character is 10px wide on one 20px line.
+    createRange: () => ({
+      setStart(node, offset) { this.start = [node, offset]; },
+      setEnd(node, offset) { this.end = [node, offset]; },
+      getClientRects() { return [{ left: this.start[1] * 10, right: this.end[1] * 10, top: 0, bottom: 20 }]; },
+    }),
   };
   reply.ownerDocument = documentTarget;
-  const action = highlightThreadQuotes({ ownerDocument: documentTarget, previousElementSibling: reply }, ["invalidated", "missing passage"]);
+  const opened = [];
+  const links = (quotes) => ({ quotes, titles: quotes.map((quote) => `Open thread: ${quote}`), onOpen: (index) => opened.push(quotes[index]) });
+  const action = highlightThreadQuotes({ ownerDocument: documentTarget, previousElementSibling: reply }, links(["missing passage", "invalidated"]));
   assert.equal(registered.size, 0);
   frames.shift()();
   const highlight = registered.get("thread-quote");
@@ -554,10 +570,27 @@ test("quote highlights mark the reply before the thread list and are removed wit
   const [range] = highlight;
   assert.deepEqual([range.start, range.end], [[textNode, 13], [textNode, 24]]);
 
-  // A changed thread list replaces its marks; removing the list clears them.
-  action.update(["cache"]);
+  // A mouse over the marked passage sees a link, and a plain click on it opens its thread.
+  const mouse = (clientX, extra = {}) => ({ pointerType: "mouse", clientX, clientY: 10, target: { closest: () => null }, ...extra });
+  listeners.get("mousemove")(mouse(150));
+  assert.deepEqual([reply.style.cursor, attributes.get("title")], ["pointer", "Open thread: invalidated"]);
+  listeners.get("mousemove")(mouse(50));
+  assert.deepEqual([reply.style.cursor, attributes.has("title")], ["", false]);
+  listeners.get("click")(mouse(50));
+  listeners.get("click")(mouse(150, { pointerType: "touch" }));
+  listeners.get("click")(mouse(150, { target: { closest: () => ({}) } }));
+  selectionCollapsed = false;
+  listeners.get("click")(mouse(150));
+  assert.deepEqual(opened, []);
+  selectionCollapsed = true;
+  listeners.get("click")(mouse(150));
+  assert.deepEqual(opened, ["invalidated"]);
+
+  // A changed thread list replaces its marks; removing the list clears them and the link.
+  action.update(links(["cache"]));
   frames.shift()();
   assert.deepEqual([...highlight].map((item) => item.start[1]), [4]);
   action.destroy();
   assert.equal(highlight.size, 0);
+  assert.equal(listeners.size, 0);
 });

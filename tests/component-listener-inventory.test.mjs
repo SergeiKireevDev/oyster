@@ -61,8 +61,8 @@ test("Svelte-managed document and element integrations stay on the approved list
     // Native popover positioning/focus is covered by harness-chooser and sessions E2E tests.
     'components/SessionSidebar.svelte:<div use:attachHarnessChooser class="session-harness-popover" popover="auto" role="dialog" aria-label="Choose session harness">',
     "components/Tutorial.svelte:use:tutorialPresentation={{",
-    // Quote highlighting is a best-effort decoration; its matching is unit-tested in threads-client.
-    'components/threads/ThreadMarkers.svelte:<div class="thread-markers" class:expanded use:highlightThreadQuotes={quotes}>',
+    // Quote highlighting is a best-effort decoration; its matching and its links are unit-tested in threads-client.
+    'components/threads/ThreadMarkers.svelte:<div class="thread-markers" class:expanded use:highlightThreadQuotes={quoteLinks}>',
     // The selection toolbar follows the text selection; its placement is covered by the threads E2E test.
     "components/threads/ThreadSelectionToolbar.svelte:<svelte:document onselectionchange={measurement.schedule} onscrollcapture={measurement.schedule} onpointerdowncapture={pointerPressed} onpointerup={releasePress} onpointercancel={releasePress} onclick={tapped} />",
     "components/threads/ThreadSelectionToolbar.svelte:use:reportNode={toolbarMounted}",
