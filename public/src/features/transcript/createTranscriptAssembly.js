@@ -39,8 +39,9 @@ export function createTranscriptAssembly(deps) {
   const detachLoadEarlier = deps.uiActions?.register(TRANSCRIPT_LOAD_EARLIER_ACTION, () => synchronization?.loadEarlier()) ?? (() => {});
 
   // Background re-renders replace the transcript's nodes; hold them while the reader has text
-  // selected in it (to copy it, or to open a thread about it).
+  // selected in it (to copy it, or to open a thread about it), by dragging or by tapping a block.
   function readerIsSelecting() {
+    if (deps.hasBlockSelected?.()) return true;
     const selection = messagesElement.ownerDocument?.getSelection?.();
     return Boolean(selection && !selection.isCollapsed && selection.anchorNode && messagesElement.contains(selection.anchorNode));
   }

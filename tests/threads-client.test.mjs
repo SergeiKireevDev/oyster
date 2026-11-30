@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { get } from "svelte/store";
 import { createThreadsAssembly } from "../public/src/features/threads/createThreadsAssembly.js";
 import {
-  layoutThreadTree, normalizeQuote, quoteSnippet, readThreadSelection, runnerRootSessionKey,
-  threadFamilyActivity, threadPath, threadsByAnchor, threadSubtreeIds, THREAD_QUESTIONS,
+  layoutThreadTree, nextBlockSelection, normalizeQuote, quoteSnippet, readThreadSelection, runnerRootSessionKey,
+  sentenceAt, splitSentences, threadFamilyActivity, threadPath, threadsByAnchor, threadSubtreeIds, THREAD_QUESTIONS,
 } from "../public/src/features/threads/threadModel.js";
 import { highlightThreadQuotes, locateQuote } from "../public/src/lib/threadQuoteHighlights.js";
 import { createTranscriptActions } from "../public/src/lib/transcriptActions.js";
@@ -110,6 +110,48 @@ test("a selection is a thread anchor only when it stays inside one reply", () =>
   assert.equal(readThreadSelection(selection({ entry: reply }, { entry: reply }, "   "), entryOf), null);
   assert.equal(readThreadSelection({ isCollapsed: true, rangeCount: 1 }, entryOf), null);
   assert.equal(readThreadSelection(null, entryOf), null);
+});
+
+test("prose splits into trimmed sentences, with or without Intl.Segmenter", () => {
+  const text = "  Run `npm test` first.  Is v1.2 enough? Yes!\nA last line";
+  const expected = ["Run `npm test` first.", "Is v1.2 enough?", "Yes!", "A last line"];
+  for (const Segmenter of [Intl.Segmenter, null]) {
+    const sentences = splitSentences(text, Segmenter);
+    assert.deepEqual(sentences.map(({ start, end }) => text.slice(start, end)), expected);
+  }
+  assert.deepEqual(splitSentences("   "), []);
+  assert.deepEqual(splitSentences(null), []);
+});
+
+test("a caret picks the sentence it is in, the next one from a gap, and the last one past the end", () => {
+  const sentences = [{ start: 0, end: 5 }, { start: 7, end: 12 }];
+  assert.equal(sentenceAt(sentences, 3), sentences[0]);
+  assert.equal(sentenceAt(sentences, 5), sentences[0]);
+  assert.equal(sentenceAt(sentences, 6), sentences[1]);
+  assert.equal(sentenceAt(sentences, 40), sentences[1]);
+  assert.equal(sentenceAt([], 0), null);
+});
+
+test("a tap selects the smallest block, a tap on the selected block widens it, and the widest one lets go", () => {
+  const same = (a, b) => a.id === b.id;
+  const reply = { name: "reply" };
+  const [sentence, other, paragraph, list] = ["sentence", "other", "paragraph", "list"].map((id) => ({ id }));
+  const tap = (...levels) => ({ entry: reply, levels });
+
+  let selection = nextBlockSelection(null, tap(sentence, paragraph, list), same);
+  assert.deepEqual([selection.entry, selection.levels[selection.index]], [reply, sentence]);
+  // The same sentence again: its paragraph. Another sentence of that paragraph: the list around it.
+  selection = nextBlockSelection(selection, tap(sentence, paragraph, list), same);
+  assert.equal(selection.levels[selection.index], paragraph);
+  selection = nextBlockSelection(selection, tap(other, paragraph, list), same);
+  assert.equal(selection.levels[selection.index], list);
+  assert.equal(nextBlockSelection(selection, tap(other, paragraph, list), same), null);
+
+  // A tap outside the selected block starts over there; a tap on nothing quotable clears.
+  selection = nextBlockSelection({ entry: reply, levels: [sentence, paragraph], index: 0 }, tap(other, paragraph), same);
+  assert.equal(selection.levels[selection.index], other);
+  assert.equal(nextBlockSelection(selection, null, same), null);
+  assert.equal(nextBlockSelection(null, { entry: reply, levels: [] }, same), null);
 });
 
 test("the thread view follows live runners and ignores a family fetched for another session", (t) => {

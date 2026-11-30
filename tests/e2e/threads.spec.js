@@ -244,3 +244,88 @@ test("a Claude Code session forks from its end into a thread", async ({ page }) 
   await expect(page.locator('#messages [data-role="user"]').first()).toContainText("CLAUDE-THREAD-ROOT explain the cache");
   await expect(page.locator("#sessions .session-sidebar-entry.current .harness-pill")).toHaveText("Claude Code");
 });
+
+test.describe("on a touch screen", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 760 } });
+
+  const toolbar = (page) => page.getByRole("toolbar", { name: "Ask about the selected text" });
+  const widen = (page, block) => toolbar(page).getByRole("button", { name: `Widen the selection to the ${block}` });
+  /** The text of the block a tap selected, read from its tint. */
+  const selectedBlock = (page) => page.evaluate(() => [...(CSS.highlights.get("thread-block") ?? [])][0]?.toString() ?? null);
+
+  /** Where `text` is on screen inside the newest reply that contains it. */
+  async function pointOnReplyText(page, text) {
+    return page.evaluate(([selector, needle]) => {
+      const part = [...document.querySelectorAll(selector)].findLast((element) => element.textContent.includes(needle));
+      if (!part) throw new Error(`no reply contains: ${needle}`);
+      const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const index = node.textContent.indexOf(needle);
+        if (index === -1) continue;
+        const range = document.createRange();
+        range.setStart(node, index);
+        range.setEnd(node, index + needle.length);
+        const rect = range.getBoundingClientRect();
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      }
+      throw new Error(`reply text is split across nodes: ${needle}`);
+    }, [REPLY_TEXT, text]);
+  }
+
+  async function tapReplyText(page, text) {
+    const point = await pointOnReplyText(page, text);
+    // Two quick taps on one spot are a double tap, which selects a word: tap as a reader does, unhurried.
+    await page.waitForTimeout(600);
+    await page.touchscreen.tap(point.x, point.y);
+  }
+
+  test("one tap selects a block of a reply, tapping it again widens it, and its question opens a thread", async ({ page }) => {
+    await login(page);
+    await sendPrompt(page, "E2E_THREAD_BLOCKS");
+    await transcriptSettled(page);
+
+    // A sentence first, then the paragraph around it, then nothing.
+    await tapReplyText(page, "filter");
+    await expect.poll(() => selectedBlock(page)).toBe("Oysters filter the bay.");
+    await expect(page.locator(".thread-question")).toHaveText(["Why?", "What?", "How?", "Other…"]);
+    await expect(widen(page, "paragraph")).toBeVisible();
+    await tapReplyText(page, "filter");
+    await expect.poll(() => selectedBlock(page)).toBe("Tides follow the moon. Oysters filter the bay.");
+    await expect(toolbar(page).getByRole("button", { name: /^Widen/ })).toHaveCount(0);
+    await tapReplyText(page, "filter");
+    await expect(toolbar(page)).toBeHidden();
+    expect(await selectedBlock(page)).toBe(null);
+
+    // A table cell widens to its row and to the table through the toolbar.
+    await tapReplyText(page, "Otter");
+    await expect.poll(() => selectedBlock(page)).toBe("Otter");
+    await widen(page, "row").tap();
+    await expect.poll(() => selectedBlock(page)).toBe("OtterRiver");
+    await widen(page, "table").tap();
+    await expect.poll(() => selectedBlock(page)).toBe("AnimalHabitatOtterRiver");
+
+    // A list item, then a code block as one block; a tap elsewhere moves the selection.
+    await tapReplyText(page, "Crabs");
+    await expect.poll(() => selectedBlock(page)).toBe("Crabs walk sideways");
+    await expect(widen(page, "list")).toBeVisible();
+    await tapReplyText(page, "pearls");
+    await expect.poll(() => selectedBlock(page)).toBe("const pearls = 3;");
+    await expect(toolbar(page)).toBeVisible();
+
+    // A tap outside the replies lets go; a mouse selects by dragging, never by clicking.
+    await page.locator('#messages [data-role="user"]').first().tap();
+    await expect(toolbar(page)).toBeHidden();
+    const point = await pointOnReplyText(page, "Tides");
+    await page.mouse.click(point.x, point.y);
+    await expect(toolbar(page)).toBeHidden();
+    expect(await selectedBlock(page)).toBe(null);
+
+    // The selected block is the passage a question quotes.
+    await tapReplyText(page, "Tides");
+    await expect.poll(() => selectedBlock(page)).toBe("Tides follow the moon.");
+    await toolbar(page).getByRole("button", { name: "Why?", exact: true }).tap();
+    await expect(header(page).locator(".thread-quote")).toHaveText("Tides follow the moon.");
+    await expectThreadAnswered(page, "Why? Explain the reasoning behind the quoted passage.");
+    expect(await selectedBlock(page)).toBe(null);
+  });
+});
