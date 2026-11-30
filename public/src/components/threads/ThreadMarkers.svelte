@@ -25,7 +25,12 @@
   const working = $derived(threads.some((thread) => thread.alive && thread.busy));
   const unread = $derived(threads.some((thread) => thread.attentionUnread));
   const summary = $derived(`${threads.length} thread${threads.length === 1 ? "" : "s"}`);
-  const quotes = $derived(threads.map((thread) => thread.quote));
+  // The passages the threads quote are tinted in the reply above, and link to their thread.
+  const quoteLinks = $derived({
+    quotes: threads.map((thread) => thread.quote),
+    titles: threads.map((thread) => `Open thread: ${thread.label}`),
+    onOpen: (index) => open(threads[index]),
+  });
   const rows = $derived(threads.map((thread) => ({
     thread,
     snippet: quoteSnippet(thread.quote),
@@ -50,7 +55,7 @@
   const remove = (thread) => uiActions.invoke(THREAD_DELETE_ACTION, thread);
 </script>
 
-<div class="thread-markers" class:expanded use:highlightThreadQuotes={quotes}>
+<div class="thread-markers" class:expanded use:highlightThreadQuotes={quoteLinks}>
   <button
     type="button"
     class="thread-pill"

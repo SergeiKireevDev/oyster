@@ -50,6 +50,25 @@ async function selectReplyText(page, text) {
   await expect(page.getByRole("toolbar", { name: "Ask about the selected text" })).toBeVisible();
 }
 
+/** Where `text` is on screen inside the newest reply that contains it. */
+async function pointOnReplyText(page, text) {
+  return page.evaluate(([selector, needle]) => {
+    const part = [...document.querySelectorAll(selector)].findLast((element) => element.textContent.includes(needle));
+    if (!part) throw new Error(`no reply contains: ${needle}`);
+    const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const index = node.textContent.indexOf(needle);
+      if (index === -1) continue;
+      const range = document.createRange();
+      range.setStart(node, index);
+      range.setEnd(node, index + needle.length);
+      const rect = range.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    }
+    throw new Error(`reply text is split across nodes: ${needle}`);
+  }, [REPLY_TEXT, text]);
+}
+
 const ask = (page, question) => page.getByRole("toolbar", { name: "Ask about the selected text" }).getByRole("button", { name: question, exact: true }).click();
 const header = (page) => page.locator(".thread-header");
 const crumbs = (page) => header(page).locator(".thread-crumb");
@@ -127,6 +146,15 @@ test("a question about selected text opens a thread that lives inside its sessio
   await expect(page.locator(".msg-flash")).toContainText("Supercalifragilistic");
   // The quoted passage is tinted in place in the reply.
   await expect.poll(() => page.evaluate(() => [...(CSS.highlights.get("thread-quote") ?? [])].map((range) => range.toString()))).toEqual(["Supercalifragilistic"]);
+
+  // With a mouse the tinted passage is a link to its thread.
+  const quoted = await pointOnReplyText(page, "Supercalifragilistic");
+  await page.mouse.move(quoted.x, quoted.y);
+  await expect(page.locator('.assistant-entry[data-role="assistant"]').last()).toHaveAttribute("title", "Open thread: Why?");
+  await page.mouse.click(quoted.x, quoted.y);
+  await expect(crumbs(page)).toHaveText(["Supercalifragilistic", "Why?"]);
+  await page.goBack();
+  await expect(header(page)).toHaveCount(0);
 
   // The reply lists its threads; a row opens the thread again.
   await pill.click();
@@ -274,25 +302,6 @@ test.describe("on a touch screen", () => {
   const widen = (page, block) => toolbar(page).getByRole("button", { name: `Widen the selection to the ${block}` });
   /** The text of the block a tap selected, read from its tint. */
   const selectedBlock = (page) => page.evaluate(() => [...(CSS.highlights.get("thread-block") ?? [])][0]?.toString() ?? null);
-
-  /** Where `text` is on screen inside the newest reply that contains it. */
-  async function pointOnReplyText(page, text) {
-    return page.evaluate(([selector, needle]) => {
-      const part = [...document.querySelectorAll(selector)].findLast((element) => element.textContent.includes(needle));
-      if (!part) throw new Error(`no reply contains: ${needle}`);
-      const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        const index = node.textContent.indexOf(needle);
-        if (index === -1) continue;
-        const range = document.createRange();
-        range.setStart(node, index);
-        range.setEnd(node, index + needle.length);
-        const rect = range.getBoundingClientRect();
-        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-      }
-      throw new Error(`reply text is split across nodes: ${needle}`);
-    }, [REPLY_TEXT, text]);
-  }
 
   async function tapReplyText(page, text) {
     const point = await pointOnReplyText(page, text);
