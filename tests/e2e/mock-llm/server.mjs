@@ -12,6 +12,8 @@
  *     background agent) -> one `bash` tool call that serves a
  *     "<button>Click me</button>" page on port N, then a short text reply on
  *     the follow-up turn (once a tool result is in the transcript).
+ *   - "E2E_THREAD_BLOCKS" (the threads spec) -> a paragraph, a list, a table
+ *     and a code block.
  *   - "Reply with exactly the word X" (the checkpoint spec) -> the word X.
  *   - Anything else -> "OK".
  *
@@ -100,6 +102,27 @@ function decide(messages, tools) {
 
   if (userText.includes("E2E_MAXWELL_KATEX")) {
     return { kind: "text", text: "$$\n\\nabla \\times \\mathbf{B} = \\mu_0 \\mathbf{J} + \\mu_0 \\varepsilon_0 \\frac{\\partial \\mathbf{E}}{\\partial t}\n$$" };
+  }
+
+  // threads spec: a reply with every kind of block a tap can select.
+  if (userText.includes("E2E_THREAD_BLOCKS")) {
+    return {
+      kind: "text",
+      text: [
+        "Tides follow the moon. Oysters filter the bay.",
+        "",
+        "- Kelp grows fast",
+        "- Crabs walk sideways",
+        "",
+        "| Animal | Habitat |",
+        "| --- | --- |",
+        "| Otter | River |",
+        "",
+        "```js",
+        "const pearls = 3;",
+        "```",
+      ].join("\n"),
+    };
   }
 
   if (userText.includes("E2E_PERSISTED_TOOL") && !hasToolResult) {

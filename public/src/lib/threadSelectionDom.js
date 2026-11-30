@@ -1,7 +1,7 @@
 import { readThreadSelection } from "../features/threads/threadModel.js";
 
-const REPLY_SELECTOR = '.assistant-entry[data-role="assistant"]';
-const REPLY_TEXT_SELECTOR = '[data-assistant-part="text"]';
+export const REPLY_SELECTOR = '.assistant-entry[data-role="assistant"]';
+export const REPLY_TEXT_SELECTOR = '[data-assistant-part="text"]';
 const GAP_PX = 8;
 const EDGE_PX = 8;
 
@@ -14,19 +14,28 @@ function replyOf(node) {
 
 /**
  * Read the current text selection as a thread anchor inside the transcript
- * `scroller`, and place a `toolbar` of the given size next to it within the
- * scroller's parent. Coordinates are relative to that parent.
- *
- * The toolbar goes below the selection, clear of the operating system's own
- * selection menu, and falls back above it when there is no room underneath.
- * Returns null when nothing quotable is selected or it has scrolled away.
+ * `scroller`: the reply it lies in, the quoted text and where it is on screen.
+ * Returns null when nothing quotable is selected.
  */
-export function measureReplySelection(scroller, toolbar = null) {
-  const shell = scroller?.parentElement;
-  if (!shell) return null;
+export function readReplySelection(scroller) {
+  if (!scroller) return null;
   const found = readThreadSelection(scroller.ownerDocument.getSelection(), replyOf);
   // A re-rendered transcript replaces its nodes: a selection inside removed ones is gone.
-  if (!found || !found.entry.isConnected || !scroller.contains(found.entry)) return null;
+  return found && found.entry.isConnected && scroller.contains(found.entry) ? found : null;
+}
+
+/**
+ * Place a `toolbar` of the given size next to a quoted passage (`found`, from
+ * a text selection or a tapped block) within the scroller's parent.
+ * Coordinates are relative to that parent.
+ *
+ * The toolbar goes below the passage, clear of the operating system's own
+ * selection menu, and falls back above it when there is no room underneath.
+ * Returns null when the passage has scrolled away.
+ */
+export function placeReplyToolbar(scroller, toolbar, found) {
+  const shell = scroller?.parentElement;
+  if (!shell || !found) return null;
   const frame = shell.getBoundingClientRect();
   if (found.rect.bottom < frame.top || found.rect.top > frame.bottom) return null;
   const replies = scroller.querySelectorAll(REPLY_SELECTOR);

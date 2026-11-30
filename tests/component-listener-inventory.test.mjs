@@ -25,7 +25,7 @@ test("component browser and imperative listener inventory is explicit", () => {
   assert.deepEqual(locations(/\b(?:document|window)\b|\.(?:add|remove)EventListener\(/), [
     "components/Menu.svelte:100:<svelte:document onclick={close} />",
     "components/OptionPickerModal.svelte:89:<svelte:document onkeydowncapture={handleKeydown} />",
-    "components/threads/ThreadSelectionToolbar.svelte:79:<svelte:document onselectionchange={measurement.schedule} onscrollcapture={measurement.schedule} onpointerup={releasePress} onpointercancel={releasePress} />",
+    "components/threads/ThreadSelectionToolbar.svelte:137:<svelte:document onselectionchange={measurement.schedule} onscrollcapture={measurement.schedule} onpointerdowncapture={pointerPressed} onpointerup={releasePress} onpointercancel={releasePress} onclick={tapped} />",
   ]);
 
   const transcript = source(new URL("components/Transcript.svelte", root));
@@ -64,7 +64,7 @@ test("Svelte-managed document and element integrations stay on the approved list
     // Quote highlighting is a best-effort decoration; its matching is unit-tested in threads-client.
     'components/threads/ThreadMarkers.svelte:<div class="thread-markers" class:expanded use:highlightThreadQuotes={quotes}>',
     // The selection toolbar follows the text selection; its placement is covered by the threads E2E test.
-    "components/threads/ThreadSelectionToolbar.svelte:<svelte:document onselectionchange={measurement.schedule} onscrollcapture={measurement.schedule} onpointerup={releasePress} onpointercancel={releasePress} />",
+    "components/threads/ThreadSelectionToolbar.svelte:<svelte:document onselectionchange={measurement.schedule} onscrollcapture={measurement.schedule} onpointerdowncapture={pointerPressed} onpointerup={releasePress} onpointercancel={releasePress} onclick={tapped} />",
     "components/threads/ThreadSelectionToolbar.svelte:use:reportNode={toolbarMounted}",
     "components/threads/ThreadTreeModal.svelte:use:scrollIntoViewWhen={node.current}",
     "components/transcript/AssistantMessage.svelte:<div class=\"assistant-entry\" class:empty={empty} data-role={role} bind:this={root} use:reportNode={onRoot}>",

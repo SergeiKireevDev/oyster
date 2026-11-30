@@ -42,7 +42,7 @@ import { createComposerAssembly } from "../features/composer/createComposerAssem
 import { createThreadsAssembly } from "../features/threads/createThreadsAssembly.js";
 import { usesTouchKeyboard } from "../lib/touchKeyboard.js";
 import { runnerRootSessionKey } from "../features/threads/threadModel.js";
-import { setThreadFamily, threadDraft, threadFamily, threadPending } from "../stores/threads.js";
+import { setThreadFamily, threadBlockSelected, threadDraft, threadFamily, threadPending } from "../stores/threads.js";
 import { createCredentialsAssembly } from "../features/credentials/createCredentialsAssembly.js";
 import { createTutorialAssembly } from "../features/tutorial/createTutorialAssembly.js";
 import { createHublot, hublotVisible, listHublots, removeHublot } from "../lib/hublotActions.js";
@@ -176,6 +176,7 @@ const transcriptAssembly = createTranscriptAssembly({
   tick,
   log: lifecycleLog,
   toast: addToast,
+  hasBlockSelected: () => get(threadBlockSelected),
   copyPermalink: (element) => copyPermalink(element),
   handleCheckpoint: (event) => handleCheckpointClick(event),
   rollbackCheckpoint: (checkpoint) => rollbackToCheckpoint(checkpoint),

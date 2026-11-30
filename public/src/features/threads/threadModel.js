@@ -185,3 +185,54 @@ export function readThreadSelection(selection, entryOf) {
   if (!entry || entry !== entryOf(range.endContainer)) return null;
   return { entry, quote, rect: range.getBoundingClientRect() };
 }
+
+const SENTENCE_BREAK = /[.!?…。！？]+["'”’)\]]*(?:\s+|$)|\n+/g;
+
+function sentenceBreaks(text, Segmenter) {
+  if (typeof Segmenter === "function") {
+    let end = 0;
+    return Array.from(new Segmenter(undefined, { granularity: "sentence" }).segment(text), (part) => (end += part.segment.length));
+  }
+  // Browsers without Intl.Segmenter: break after closing punctuation and at line breaks.
+  return [...Array.from(text.matchAll(SENTENCE_BREAK), (match) => match.index + match[0].length), text.length];
+}
+
+/**
+ * The sentences of `text` as `{ start, end }` offsets without the whitespace
+ * around them. A line break always ends a sentence.
+ */
+export function splitSentences(text, Segmenter = globalThis.Intl?.Segmenter) {
+  const source = String(text ?? "");
+  const sentences = [];
+  let from = 0;
+  for (const to of sentenceBreaks(source, Segmenter)) {
+    const piece = source.slice(from, to);
+    const body = piece.trim();
+    if (body) {
+      const start = from + piece.indexOf(body);
+      sentences.push({ start, end: start + body.length });
+    }
+    from = Math.max(from, to);
+  }
+  return sentences;
+}
+
+/** The sentence a caret at `offset` belongs to: the one it is in, else the next one, else the last. */
+export function sentenceAt(sentences, offset) {
+  return sentences.find((sentence) => offset <= sentence.end) ?? sentences.at(-1) ?? null;
+}
+
+/**
+ * One tap selects a block of a reply. `tapped` is the tapped point's chain of
+ * blocks from the smallest (a sentence) to the largest (a whole list or
+ * table). A tap outside the selected block selects the smallest block there;
+ * a tap on the selected block widens it one level, and past the widest level
+ * clears it. `sameBlock` tells whether two levels cover the same passage.
+ */
+export function nextBlockSelection(current, tapped, sameBlock) {
+  if (!tapped?.levels?.length) return null;
+  const selected = current?.levels?.[current.index] ?? null;
+  const at = selected ? tapped.levels.findIndex((level) => sameBlock(level, selected)) : -1;
+  if (at === -1) return { entry: tapped.entry, levels: tapped.levels, index: 0 };
+  return at + 1 < tapped.levels.length ? { entry: tapped.entry, levels: tapped.levels, index: at + 1 } : null;
+}

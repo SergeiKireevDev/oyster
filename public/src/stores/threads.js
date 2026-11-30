@@ -18,6 +18,9 @@ export const threadDraft = writable(null);
 /** True while a thread is being created, so the question buttons cannot fire twice. */
 export const threadPending = writable(false);
 
+/** True while a tapped block of a reply is selected: its nodes must not be re-rendered away. */
+export const threadBlockSelected = writable(false);
+
 /**
  * Replies whose thread list is open, as "<session key>\n<entry id>". Kept out of
  * the row component because the transcript re-renders (and recreates its

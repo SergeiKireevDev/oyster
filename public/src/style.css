@@ -540,6 +540,11 @@
     text-underline-offset: 3px;
   }
 
+  /* The block of a reply selected by a tap (see lib/threadBlockSelectionDom.js). */
+  ::highlight(thread-block) {
+    background-color: color-mix(in srgb, var(--accent) 34%, transparent);
+  }
+
   /* toast */
   .toast-stack {
     position: fixed;
