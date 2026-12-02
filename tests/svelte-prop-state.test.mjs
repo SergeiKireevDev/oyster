@@ -97,11 +97,11 @@ test("artifact resource state resets explicitly whenever the src prop changes", 
 
   const image = readFileSync(new URL("../public/src/components/ImageArtifact.svelte", import.meta.url), "utf8");
   assert.match(image, /\$effect\.pre\(\(\) => \{\s*resetResourceState\(src\);/);
-  assert.match(image, /function resetResourceState\(nextSource\)\s*\{[\s\S]*nextSource === activeSource[\s\S]*zoomed = false;[\s\S]*status = "loading";[\s\S]*attempt = 0;/);
+  assert.match(image, /function resetResourceState\(nextSource\)\s*\{[\s\S]*nextSource === activeSource[\s\S]*zoom\.reset\(\);[\s\S]*status = "loading";[\s\S]*attempt = 0;/);
 
   const svg = readFileSync(new URL("../public/src/components/SvgArtifact.svelte", import.meta.url), "utf8");
   assert.match(svg, /\$effect\.pre\(\(\) => \{\s*resetResourceState\(src\);/);
-  assert.match(svg, /function resetResourceState\(nextSource\)\s*\{[\s\S]*nextSource === activeSource[\s\S]*zoomed = false;[\s\S]*status = "loading";[\s\S]*attempt = 0;/);
+  assert.match(svg, /function resetResourceState\(nextSource\)\s*\{[\s\S]*nextSource === activeSource[\s\S]*zoom\.reset\(\);[\s\S]*status = "loading";[\s\S]*attempt = 0;/);
 
   const video = readFileSync(new URL("../public/src/components/VideoArtifact.svelte", import.meta.url), "utf8");
   assert.match(video, /\$effect\.pre\(\(\) => \{\s*resetResourceState\(src\);/);

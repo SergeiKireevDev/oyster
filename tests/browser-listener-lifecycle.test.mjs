@@ -48,7 +48,11 @@ test("observers and media-query listeners cannot bypass the owned listener inven
       ? [relative(root.pathname, file.pathname)]
       : [];
   });
-  assert.deepEqual(unmanaged, ["lib/blockingSurface.js"]);
+  assert.deepEqual(unmanaged, ["lib/blockingSurface.js", "lib/pdfPageAction.js"]);
+  // A PDF page watches for nearing the viewport; its action stops watching when the page goes away.
+  const pdfPage = readFileSync(new URL("lib/pdfPageAction.js", root), "utf8");
+  assert.match(pdfPage, /destroy\(\) \{\s*observer\.disconnect\(\);/);
+  assert.match(readFileSync(new URL("../tests/pdf-viewer.test.mjs", import.meta.url), "utf8"), /a page is drawn only once it nears the viewport/);
   const boundary = readFileSync(new URL("lib/blockingSurface.js", root), "utf8");
   assert.match(boundary, /observer\.disconnect\(\)/);
   assert.match(boundary, /media\?\.removeEventListener\("change", sync\)/);

@@ -23,17 +23,24 @@ test("content images and videos receive alternatives from their artifact labels"
 test("image and SVG viewers expose their zoom state and accessible toggle names", () => {
   const image = component("ImageArtifact.svelte");
 
-  assert.match(image, /aria-label=\{`\$\{zoomed \? "Fit" : "View original size"\}: \$\{accessibleLabel\}`\}/);
-  assert.equal((image.match(/aria-pressed=\{zoomed\}/g) ?? []).length, 2);
-  assert.equal((image.match(/onclick=\{toggleZoom\}/g) ?? []).length, 2);
+  // The stage says how it zooms; the toolbar carries the same zoom for the keyboard.
+  assert.match(image, /role="region"\s+aria-label=\{`\$\{accessibleLabel\}: scroll or click to zoom, drag to pan`\}/);
+  assert.equal((image.match(/aria-pressed=\{zoomed\}/g) ?? []).length, 1);
+  assert.match(image, /aria-label="Zoom out" disabled=\{!src \|\| !zoomed\} onclick=\{zoom\.zoomOut\}/);
+  assert.match(image, /aria-label="Zoom in" disabled=\{!src\} onclick=\{zoom\.zoomIn\}/);
+  assert.match(image, /onclick=\{zoom\.toggle\}/);
+  assert.match(image, /onwheel=\{zoom\.wheel\}/);
   assert.match(image, /disabled=\{!src\}/);
   assert.match(image, /aria-busy=\{loading\}/);
 
   const svg = component("SvgArtifact.svelte");
   assert.match(svg, /accessibleLabel = \$derived\(String\(alt \|\| ""\)\.trim\(\) \|\| "Pinned SVG"\)/);
-  assert.match(svg, /aria-label=\{`\$\{zoomed \? "Fit" : "View original size"\}: \$\{accessibleLabel\}`\}/);
-  assert.equal((svg.match(/aria-pressed=\{zoomed\}/g) ?? []).length, 2);
-  assert.equal((svg.match(/onclick=\{toggleZoom\}/g) ?? []).length, 2);
+    assert.match(svg, /role="region"\s+aria-label=\{`\$\{accessibleLabel\}: scroll or click to zoom, drag to pan`\}/);
+  assert.equal((svg.match(/aria-pressed=\{zoomed\}/g) ?? []).length, 1);
+  assert.match(svg, /aria-label="Zoom out" disabled=\{!src \|\| !zoomed\} onclick=\{zoom\.zoomOut\}/);
+  assert.match(svg, /aria-label="Zoom in" disabled=\{!src\} onclick=\{zoom\.zoomIn\}/);
+  assert.match(svg, /onclick=\{zoom\.toggle\}/);
+  assert.match(svg, /onwheel=\{zoom\.wheel\}/);
   assert.match(svg, /disabled=\{!src\}/);
   assert.match(svg, /aria-busy=\{loading\}/);
 });

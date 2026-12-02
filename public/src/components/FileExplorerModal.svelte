@@ -2,10 +2,12 @@
   import AppIcon from "./AppIcon.svelte";
   import BrowserDirectoryList from "./BrowserDirectoryList.svelte";
   import BrowserFileEntry from "./BrowserFileEntry.svelte";
+  import ImageArtifact from "./ImageArtifact.svelte";
+  import PdfArtifact from "./PdfArtifact.svelte";
   import { fileExplorer, updateFileExplorer } from "../stores/fileExplorer.js";
   import { closeModalState } from "../stores/modal.js";
   import { getBrowserActions } from "../runtime/browserActionsContext.js";
-  import { browserPathFor, visibleBrowserEntries } from "../lib/fileBrowser.js";
+  import { browserPathFor } from "../lib/fileBrowser.js";
   import {
     DEFAULT_COLLECTION_PAGE_SIZE,
     incrementalCollectionPage,
@@ -74,10 +76,6 @@
     };
   }
 
-  function toggleHiddenFiles() {
-    updateFileExplorer({ showHidden: !$fileExplorer.showHidden });
-  }
-
   function retryFileExplorer() {
     browseFileExplorer($fileExplorer.path || undefined);
   }
@@ -106,9 +104,9 @@
   let requestedFiles = DEFAULT_COLLECTION_PAGE_SIZE;
   let filePageIdentity = null;
 
-  $: files = visibleBrowserEntries($fileExplorer.files, $fileExplorer.showHidden);
-  $: directories = visibleBrowserEntries($fileExplorer.dirs, $fileExplorer.showHidden);
-  $: nextFilePageIdentity = `${$fileExplorer.path}\0${$fileExplorer.showHidden}`;
+  $: files = $fileExplorer.files;
+  $: directories = $fileExplorer.dirs;
+  $: nextFilePageIdentity = `${$fileExplorer.path}`;
   $: if (nextFilePageIdentity !== filePageIdentity) {
     filePageIdentity = nextFilePageIdentity;
     requestedFiles = DEFAULT_COLLECTION_PAGE_SIZE;
@@ -116,8 +114,8 @@
   $: filePage = incrementalCollectionPage(files, requestedFiles);
   $: nextFilePageSize = Math.min(filePage.pageSize, filePage.remainingCount);
   $: folderIsEmpty = !directories.length && !files.length;
-  $: hiddenFilesLabel = $fileExplorer.showHidden ? "Hide hidden files" : "Show hidden files";
   $: editedFileDownload = browserActions.fileDownload($fileExplorer.editPath);
+  $: previewDownload = browserActions.fileDownload($fileExplorer.previewPath);
 
   function revealFiles() {
     requestedFiles = nextCollectionPageCount(
@@ -137,6 +135,19 @@
   <div class="file-explorer-state file-explorer-error async-error" role="alert">
     <span>Could not load files: {$fileExplorer.error}</span>
     <button class="chip" type="button" onclick={retryFileExplorer}>Retry</button>
+  </div>
+{:else if $fileExplorer.mode === "preview"}
+  <div class="file-preview">
+    <div class="m-path file-editor-path" title={$fileExplorer.previewPath}>{$fileExplorer.previewPath}</div>
+    <div class="file-preview-stage">
+      {#key $fileExplorer.previewPath}
+        {#if $fileExplorer.previewKind === "pdf"}
+          <PdfArtifact src={previewDownload.href} label={previewDownload.filename} />
+        {:else}
+          <ImageArtifact src={previewDownload.href} alt={previewDownload.filename} />
+        {/if}
+      {/key}
+    </div>
   </div>
 {:else if $fileExplorer.mode === "edit"}
   <form id="fileEditorForm" class="file-editor-form" aria-busy={$fileExplorer.saving} onsubmit={submitFileEditor}>
@@ -165,7 +176,7 @@
     workdir={$fileExplorer.workdir}
     parent={$fileExplorer.parent}
     dirs={$fileExplorer.dirs}
-    showHidden={$fileExplorer.showHidden}
+    showHidden={true}
     showWorkdir={true}
     onBrowse={browseFileExplorer}
     onPin={pinExploredPath}
@@ -233,13 +244,15 @@
     <button class="btn modal-primary-action" type="submit" form="fileEditorForm" disabled={$fileExplorer.saving}>{$fileExplorer.saving ? "Saving…" : "Save"}</button>
     <a class="chip chip-link file-editor-download" href={editedFileDownload.href} download={editedFileDownload.filename}>Download</a>
     <button class="chip" type="button" onclick={backFileExplorer}>← Back</button>
+  {:else if $fileExplorer.mode === "preview"}
+    <a class="chip chip-link" href={previewDownload.href} download={previewDownload.filename}>Download</a>
+    <button class="chip" type="button" onclick={backFileExplorer}>← Back</button>
   {:else}
     <button class="chip" type="button" title={`upload local files to ${$fileExplorer.path}`} disabled={$fileExplorer.uploading} onclick={uploadFileExplorer}>
       {#if $fileExplorer.uploading}<span class="spin" aria-hidden="true">⟳</span>{/if}
       {$fileExplorer.uploadText}
     </button>
     <button class="chip" type="button" title={`create a folder in ${$fileExplorer.path}`} disabled={newFolderOpen || $fileExplorer.loading || Boolean($fileExplorer.error)} onclick={openNewFolderForm}>New folder</button>
-    <button class="chip toggle-hidden" class:active={$fileExplorer.showHidden} type="button" aria-pressed={$fileExplorer.showHidden} onclick={toggleHiddenFiles}>{hiddenFilesLabel}</button>
   {/if}
   <button class="chip" type="button" data-modal-cancel onclick={closeModalState}>Close</button>
 </div>
@@ -281,8 +294,37 @@
   }
 
   .file-explorer-list { gap: 5px; }
-  .file-editor-form { gap: 7px; }
-  .file-editor-field { gap: 5px; }
+
+  /* Editing and previewing take the whole dialog, at its full size
+     (see #modal:has(.file-editor-form) in style.css): the text area and the
+     preview stretch over what the path and the hint leave free. */
+  .file-editor-form {
+    min-height: 0;
+    flex: 1;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    gap: 7px;
+  }
+
+  .file-editor-field {
+    min-height: 0;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 5px;
+  }
+
+  .file-preview {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .file-preview-stage {
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+  }
 
   .file-explorer-files {
     display: grid;
@@ -351,10 +393,10 @@
   .file-editor-field > span { font-weight: 620; }
 
   .file-editor-form .file-editor {
-    height: clamp(260px, 50vh, 560px);
-    min-height: 180px;
-    max-height: 58vh;
+    height: 100%;
+    min-height: 0;
     margin: 0;
+    resize: none;
     overflow: auto;
     overflow-wrap: normal;
   }
@@ -385,13 +427,6 @@
     line-height: normal;
   }
 
-  .toggle-hidden.active {
-    border-color: var(--selection-border);
-    background: var(--selection-bg);
-    color: var(--selection-text);
-    box-shadow: inset 0 -1px 0 var(--selection-marker);
-  }
-
   @media (max-width: 760px) {
     .file-explorer-row > .chip {
       width: var(--icon-control-standard);
@@ -399,7 +434,6 @@
       min-height: var(--icon-control-standard);
     }
 
-    .file-editor-form .file-editor { height: clamp(220px, 44vh, 420px); }
     .m-actions > :is(button, a) { min-height: 40px; }
   }
 

@@ -14,11 +14,13 @@ test("video artifact uses the shared media presentation and accessible resource 
 });
 
 test("video artifact owns its responsive, theme-tokenized stage presentation", () => {
-  assert.match(video, /<style>[\s\S]*\.pinned-video-viewer\s*\{[^}]*position: relative;[^}]*min-width: 0;[^}]*min-height: 55vh;/);
-  assert.match(video, /\.pinned-video-frame\s*\{[^}]*min-height: 50vh;[^}]*padding: clamp\([^;]+;[^}]*border-radius: 10px;[^}]*var\(--panel\)[^}]*var\(--bg\)/);
-  assert.match(video, /\.pinned-video-frame video\s*\{[^}]*max-width: 100%;[^}]*max-height: 66vh;[^}]*var\(--border\)[^}]*border-radius: 8px;/);
+  // The viewer and its video fill the stage they are given instead of reserving a share of the window.
+  assert.match(video, /<style>[\s\S]*\.pinned-video-viewer\s*\{[^}]*position: relative;[^}]*height: 100%;[^}]*min-width: 0;[^}]*min-height: 0;/);
+  assert.match(video, /\.pinned-video-frame\s*\{[^}]*min-height: 0;[^}]*padding: clamp\([^;]+;[^}]*border-radius: 10px;[^}]*var\(--panel\)[^}]*var\(--bg\)/);
+  assert.match(video, /\.pinned-video-frame video\s*\{[^}]*height: 100%;[^}]*max-width: 100%;[^}]*object-fit: contain;[^}]*var\(--border\)[^}]*border-radius: 8px;/);
   assert.match(video, /\.pinned-video-viewer\.thumbnail,[\s\S]*min-height: 0;/);
-  assert.match(video, /@media \(max-width: 760px\)[\s\S]*min-height: calc\(100dvh - 230px\)/);
+  assert.match(video, /@media \(max-width: 760px\)[\s\S]*padding: 6px;/);
+  assert.doesNotMatch(video, /\d+d?vh/);
   assert.doesNotMatch(styles, /\.pinned-video-frame|\.pinned-video-play/);
 });
 

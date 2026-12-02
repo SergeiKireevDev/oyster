@@ -53,6 +53,9 @@ const BROWSER_VIDEO_MIME = new Set(["video/mp4", "video/webm", "video/ogg"]);
 const execFileAsync = promisify(execFile);
 const MARKDOWN_EXTENSIONS = new Set([".md", ".markdown", ".mdown", ".mkd"]);
 const HTML_EXTENSIONS = new Set([".html", ".htm"]);
+const PDF_EXTENSION = ".pdf";
+const PDF_MIME = "application/pdf";
+const GENERIC_FILE_MIME = "application/octet-stream";
 const INLINE_KINDS = new Set(["image", "video"]);
 const MONITOR_PREVIEW_LIMIT = MONITOR_PREVIEW_LIMIT_KIBIBYTES * BYTES_PER_KIBIBYTE;
 const MONITOR_CONTENT_LIMIT = MONITOR_CONTENT_LIMIT_MIBIBYTES * BYTES_PER_KIBIBYTE * BYTES_PER_KIBIBYTE;
@@ -70,7 +73,8 @@ export function classifyPinnedPath(path, stat = statSync(path)) {
   if (VIDEO_MIME.has(extension)) return { kind: "video", mimeType: VIDEO_MIME.get(extension) };
   if (MARKDOWN_EXTENSIONS.has(extension)) return { kind: "markdown", mimeType: "text/markdown; charset=utf-8" };
   if (HTML_EXTENSIONS.has(extension)) return { kind: "file", mimeType: "text/html; charset=utf-8" };
-  return { kind: "file", mimeType: "application/octet-stream" };
+  if (extension === PDF_EXTENSION) return { kind: "file", mimeType: PDF_MIME };
+  return { kind: "file", mimeType: GENERIC_FILE_MIME };
 }
 
 async function scopeIdentity(body, ensureSessionOwner) {
@@ -425,12 +429,17 @@ async function mediaTarget(state, widgetId, resolveSafePath, imageSource = null)
   const row = await state.appStore.repositories.pinnedWidgets.find(widgetId);
   if (!row) throw Object.assign(new Error(NO_SUCH_PINNED_WIDGET_ERROR), { statusCode: 404 });
   if (imageSource !== null) return markdownImageTarget(row, imageSource, resolveSafePath);
-  if (!INLINE_KINDS.has(row.kind)) throw Object.assign(new Error("widget is not safe inline media"), { statusCode: 415 });
+  // A PDF pinned before PDFs had a preview is stored as a generic file; it is the same document.
+  const pinnedMime = row.kind === "file" && row.mime_type === GENERIC_FILE_MIME && extname(String(row.target ?? "")).toLowerCase() === PDF_EXTENSION
+    ? PDF_MIME
+    : row.mime_type;
+  // The viewer draws a PDF itself from its bytes, so it is read like a picture or a video.
+  if (!INLINE_KINDS.has(row.kind) && pinnedMime !== PDF_MIME) throw Object.assign(new Error("widget is not safe inline media"), { statusCode: 415 });
   const target = row.target ? resolveSafePath(resolve(row.target)) : null;
   if (!target) throw Object.assign(new Error("pinned media is unavailable"), { statusCode: 404 });
   const stat = statArtifact(target, "pinned media is unavailable");
   const classification = classifyPinnedPath(target, stat);
-  if (classification.kind !== row.kind || classification.mimeType !== row.mime_type) {
+  if (classification.kind !== row.kind || classification.mimeType !== pinnedMime) {
     throw Object.assign(new Error("pinned media type changed; re-pin it before display"), { statusCode: 415 });
   }
   return { row, target, stat, mimeType: classification.mimeType, displayName: basename(target) };

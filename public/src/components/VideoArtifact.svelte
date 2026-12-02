@@ -95,8 +95,9 @@
     position: relative;
     display: flex;
     width: 100%;
+    height: 100%;
     min-width: 0;
-    min-height: 55vh;
+    min-height: 0;
     flex-direction: column;
   }
 
@@ -104,10 +105,10 @@
     box-sizing: border-box;
     display: grid;
     min-width: 0;
-    min-height: 50vh;
+    min-height: 0;
     flex: 1;
     place-items: center;
-    padding: clamp(12px, 3vw, 32px);
+    padding: clamp(8px, 2vw, 20px);
     overflow: hidden;
     border-radius: 10px;
     background: color-mix(in srgb, var(--panel) 72%, var(--bg));
@@ -115,9 +116,12 @@
 
   .pinned-video-frame video {
     display: block;
+    /* Fills the frame; the picture itself is letterboxed inside it. */
     width: 100%;
+    height: 100%;
+    min-height: 0;
     max-width: 100%;
-    max-height: 66vh;
+    object-fit: contain;
     border: 1px solid color-mix(in srgb, var(--border) 78%, transparent);
     border-radius: 8px;
     background: #050608;
@@ -172,13 +176,8 @@
   }
 
   @media (max-width: 760px) {
-    .pinned-video-viewer:not(.thumbnail) {
-      min-height: calc(100dvh - 190px);
-    }
-
     .pinned-video-frame:not(.thumbnail) {
-      min-height: calc(100dvh - 230px);
-      padding: 10px;
+      padding: 6px;
     }
   }
 </style>

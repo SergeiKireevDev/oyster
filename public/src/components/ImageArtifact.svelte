@@ -1,12 +1,28 @@
 <script>
+  import { onDestroy } from "svelte";
   import ArtifactLoadState from "./ArtifactLoadState.svelte";
+  import { createImageZoomController } from "../lib/imageZoomController.js";
 
   /** @typedef {"loading" | "ready" | "error"} ArtifactStatus */
 
   /** @type {{ src?: string; alt?: string }} */
   let { src = "", alt = "Pinned image" } = $props();
 
-  let zoomed = $state(false);
+  // Scale 1 is the picture fitted to the stage; the stage's centre is the origin of the pan.
+  let view = $state({ scale: 1, x: 0, y: 0 });
+  // The loaded picture, kept to compare its own size with the size it is fitted to.
+  /** @type {HTMLImageElement | null} */
+  let picture = null;
+  const zoom = createImageZoomController({
+    onTransform(next) { view = next; },
+    // The scale at which one pixel of the picture covers one pixel of the screen.
+    getOriginalScale() {
+      // The fitted width, exact to the sub-pixel: the drawn width with the current zoom taken out.
+      const fitted = picture ? picture.getBoundingClientRect().width / view.scale : 0;
+      return fitted > 0 ? picture.naturalWidth / fitted : 1;
+    },
+  });
+  onDestroy(zoom.destroy);
   /** @type {ArtifactStatus} */
   let status = $state("loading");
   let attempt = $state(0);
@@ -14,6 +30,8 @@
 
   let accessibleLabel = $derived(String(alt || "").trim() || "Pinned image");
   let loading = $derived(Boolean(src) && status === "loading");
+  let zoomed = $derived(view.scale > 1.001);
+  let zoomPercent = $derived(Math.round(view.scale * 100));
 
   $effect.pre(() => {
     resetResourceState(src);
@@ -24,7 +42,7 @@
     if (nextSource === activeSource) return;
 
     activeSource = nextSource;
-    zoomed = false;
+    zoom.reset();
     status = "loading";
     attempt = 0;
   }
@@ -34,11 +52,9 @@
     attempt += 1;
   }
 
-  function toggleZoom() {
-    zoomed = !zoomed;
-  }
-
-  function handleLoad() {
+  /** @param {Event} event */
+  function handleLoad(event) {
+    picture = /** @type {HTMLImageElement} */ (event.currentTarget);
     status = "ready";
   }
 
@@ -55,26 +71,29 @@
 >
   <div class="pinned-media-toolbar">
     <span>Image · raster</span>
-    <button
-      type="button"
-      class="chip"
-      aria-pressed={zoomed}
-      disabled={!src}
-      onclick={toggleZoom}
-    >
-      {zoomed ? "Fit" : "Original size"}
-    </button>
+    <div class="pinned-media-zoom" role="group" aria-label="Zoom">
+      <button type="button" class="chip" aria-label="Zoom out" disabled={!src || !zoomed} onclick={zoom.zoomOut}>−</button>
+      <span class="pinned-media-zoom-level">{zoomPercent}%</span>
+      <button type="button" class="chip" aria-label="Zoom in" disabled={!src} onclick={zoom.zoomIn}>+</button>
+      <button type="button" class="chip" aria-pressed={zoomed} disabled={!src} onclick={zoom.toggle}>
+        {zoomed ? "Fit" : "Original size"}
+      </button>
+    </div>
   </div>
 
   <ArtifactLoadState kind="image" available={Boolean(src)} {status} onRetry={retry} />
   {#if src}
-    <button
-      type="button"
+    <!-- Zooming keeps the point under the pointer in place: wheel, click or tap, pinch; a drag pans. -->
+    <div
       class="pinned-image-frame"
       class:zoomed
-      aria-label={`${zoomed ? "Fit" : "View original size"}: ${accessibleLabel}`}
-      aria-pressed={zoomed}
-      onclick={toggleZoom}
+      role="region"
+      aria-label={`${accessibleLabel}: scroll or click to zoom, drag to pan`}
+      onpointerdown={zoom.pointerDown}
+      onpointermove={zoom.pointerMove}
+      onpointerup={zoom.pointerUp}
+      onpointercancel={zoom.pointerCancel}
+      onwheel={zoom.wheel}
     >
       {#key `${src}:${attempt}`}
         <img
@@ -83,11 +102,12 @@
           class:ready={status === "ready"}
           loading="eager"
           draggable="false"
+          style:transform={`translate(${view.x}px, ${view.y}px) scale(${view.scale})`}
           onload={handleLoad}
           onerror={handleError}
         />
       {/key}
-    </button>
+    </div>
   {/if}
 </section>
 
@@ -96,17 +116,18 @@
     position: relative;
     display: flex;
     width: 100%;
+    height: 100%;
     min-width: 0;
-    min-height: 55vh;
+    min-height: 0;
     flex-direction: column;
   }
 
   .pinned-image-frame {
+    --stage-padding: clamp(8px, 2vw, 20px);
     box-sizing: border-box;
     min-width: 0;
-    min-height: 50vh;
+    min-height: 0;
     flex: 1;
-    padding: clamp(12px, 3vw, 32px);
     border-radius: 10px;
     background: color-mix(in srgb, var(--panel) 72%, var(--bg));
   }
@@ -120,18 +141,9 @@
     opacity: 1;
   }
 
-  .pinned-image-frame.zoomed {
-    padding: 12px;
-  }
-
   @media (max-width: 760px) {
-    .pinned-image-viewer {
-      min-height: calc(100dvh - 190px);
-    }
-
     .pinned-image-frame {
-      min-height: calc(100dvh - 230px);
-      padding: 10px;
+      --stage-padding: 6px;
     }
   }
 </style>

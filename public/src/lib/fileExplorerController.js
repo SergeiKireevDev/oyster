@@ -5,7 +5,19 @@ export function registerFileUploadInput(target, onChange) {
   return () => target.removeEventListener("change", onChange);
 }
 
-export function createFileExplorerController({ browse, readFile, saveFile, createFolder: mkdir, uploadChunk, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), createUploadInput, registerUploadInput = registerFileUploadInput, update, updateTitle, openModal, getShowHidden, getWorkdir, getToken, setPath, setEditFile, resetState, toast }) {
+const PREVIEW_KINDS = new Map([
+  [".pdf", "pdf"],
+  [".png", "image"], [".jpg", "image"], [".jpeg", "image"], [".gif", "image"], [".webp", "image"], [".avif", "image"],
+]);
+
+/** What can draw the file at `path` in place of the text editor: "pdf", "image", or "" for neither. */
+export function previewKindOf(path) {
+  const name = String(path ?? "").split("/").pop() ?? "";
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? PREVIEW_KINDS.get(name.slice(dot).toLowerCase()) ?? "" : "";
+}
+
+export function createFileExplorerController({ browse, readFile, saveFile, createFolder: mkdir, uploadChunk, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), createUploadInput, registerUploadInput = registerFileUploadInput, update, updateTitle, openModal, getWorkdir, getToken, setPath, setEditFile, resetState, toast }) {
   async function load(path) {
     update({ loading: true, mode: "list", error: "" });
     let data;
@@ -28,7 +40,6 @@ export function createFileExplorerController({ browse, readFile, saveFile, creat
       parent: data.parent,
       dirs: data.dirs ?? [],
       files: data.files ?? [],
-      showHidden: getShowHidden(),
       loading: false,
       token: getToken(),
       uploadText: "⬆ Upload…",
@@ -38,12 +49,19 @@ export function createFileExplorerController({ browse, readFile, saveFile, creat
 
   async function show(path) {
     resetState(path);
-    update({ mode: "list", path: "", home: "", workdir: "", parent: null, dirs: [], files: [], showHidden: true, loading: true, token: getToken(), editPath: "", editContent: "", saving: false, uploading: false, uploadText: "⬆ Upload…", error: "", saveError: "", uploadError: "" });
+    update({ mode: "list", path: "", home: "", workdir: "", parent: null, dirs: [], files: [], loading: true, token: getToken(), editPath: "", editContent: "", previewPath: "", previewKind: "", saving: false, uploading: false, uploadText: "⬆ Upload…", error: "", saveError: "", uploadError: "" });
     openModal({ title: "File explorer", content: "fileExplorer" });
     await load(path);
   }
 
+  /** Open a file: a document or picture the browser can show is previewed, anything else is edited as text. */
   async function openEditor(path) {
+    const previewKind = previewKindOf(path);
+    if (previewKind) {
+      updateTitle(path.split("/").pop());
+      update({ mode: "preview", loading: false, token: getToken(), previewPath: path, previewKind });
+      return;
+    }
     let data;
     try {
       data = await readFile(path);

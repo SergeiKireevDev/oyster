@@ -1,5 +1,5 @@
 <script>
-  /** @typedef {"image" | "svg" | "video" | "html"} ArtifactKind */
+  /** @typedef {"image" | "svg" | "video" | "html" | "pdf"} ArtifactKind */
   /** @typedef {"loading" | "ready" | "error"} ArtifactStatus */
 
   /** @type {Record<ArtifactKind, { empty: string; loading: string; error: string }>} */
@@ -23,6 +23,11 @@
       empty: "No HTML preview available.",
       loading: "Loading HTML preview…",
       error: "HTML preview failed to load.",
+    },
+    pdf: {
+      empty: "No PDF available.",
+      loading: "Loading PDF…",
+      error: "PDF failed to load.",
     },
   };
 
