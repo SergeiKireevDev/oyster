@@ -148,11 +148,14 @@ test("a question about selected text opens a thread that lives inside its sessio
   await expect.poll(() => page.evaluate(() => [...(CSS.highlights.get("thread-quote") ?? [])].map((range) => range.toString()))).toEqual(["Supercalifragilistic"]);
 
   // With a mouse the tinted passage is a link to its thread.
-  const quoted = await pointOnReplyText(page, "Supercalifragilistic");
-  await page.mouse.move(quoted.x, quoted.y);
-  await expect(page.locator('.assistant-entry[data-role="assistant"]').last()).toHaveAttribute("title", "Open thread: Why?");
-  await page.mouse.click(quoted.x, quoted.y);
-  await expect(crumbs(page)).toHaveText(["Supercalifragilistic", "Why?"]);
+  // The reply is still scrolling into view after Back: aim again until the click lands on the passage.
+  await expect(async () => {
+    const quoted = await pointOnReplyText(page, "Supercalifragilistic");
+    await page.mouse.move(quoted.x, quoted.y);
+    await expect(page.locator('.assistant-entry[data-role="assistant"]').last()).toHaveAttribute("title", "Open thread: Why?", { timeout: 1000 });
+    await page.mouse.click(quoted.x, quoted.y);
+    await expect(crumbs(page)).toHaveText(["Supercalifragilistic", "Why?"], { timeout: 2000 });
+  }).toPass({ timeout: 30000 });
   await page.goBack();
   await expect(header(page)).toHaveCount(0);
 
@@ -236,7 +239,16 @@ test("the bookmark button keeps a selected passage, and its session and tree cou
   await expect(page.locator(".thread-node.root .thread-node-meta")).toHaveText("Main conversation · 1 bookmark");
   await expect(page.locator(".thread-node.thread .thread-node-meta")).toContainText("1 bookmark");
   expect((await api("GET", "/sessions?all=1")).json.sessions.filter((session) => !session.thread).map((session) => session.bookmarks)).toEqual([2]);
-  await page.getByRole("button", { name: "Close thread tree" }).click();
+  // A bookmark hangs below its node as a row that jumps to the bookmarked reply.
+  const rootBookmark = page.locator(".thread-node-block", { has: page.locator(".thread-node.root") }).locator(".thread-node-bookmark");
+  await expect(page.locator(".thread-node-bookmark")).toHaveText(["Supercalifragilistic", "Supercalifragilistic"]);
+  await expect(rootBookmark).toHaveAttribute("title", "Go to the bookmark: “Supercalifragilistic”");
+  await rootBookmark.click();
+  await expect(header(page)).toHaveCount(0);
+  await expect(page.locator(".msg-flash")).toContainText("Supercalifragilistic");
+  await page.locator("#threadTreeBtn").click();
+  await page.locator(".thread-node.thread").click();
+  await expect(crumbs(page)).toHaveText(["Supercalifragilistic", "Why?"]);
   await expect(page.locator("#sessions .session-sidebar-meta")).toContainText("2 bookmarks");
 
   // Selecting a bookmarked passage offers to let go of it.

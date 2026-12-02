@@ -460,8 +460,19 @@ test("bookmarks group under the reply they quote and count per session of the fa
   assert.equal(findBookmark(null, { sessionKey: "key-a", quote: "the plan" }), null);
   assert.deepEqual([0, 1, 2].map(bookmarkCountLabel), ["", "1 bookmark", "2 bookmarks"]);
 
+  // In the tree a node's bookmarks hang below its box as rows, and push the next row of nodes down.
   const layout = layoutThreadTree({ root: { sessionKey: "key-root", name: "Main" }, threads: family, bookmarks });
+  const byId = new Map(layout.nodes.map((node) => [node.id, node]));
   assert.deepEqual(layout.nodes.map((node) => [node.id, node.bookmarks]).sort(), [["a", 1], ["b", 0], ["c", 0], ["root", 2]]);
+  assert.deepEqual(byId.get("root").bookmarkRows, [
+    { id: "b1", anchorEntryId: "reply-1", quote: "the plan", snippet: "the plan" },
+    { id: "b2", anchorEntryId: "reply-1", quote: "the cache", snippet: "the cache" },
+  ]);
+  assert.deepEqual([byId.get("root").height, byId.get("root").blockHeight, byId.get("a").blockHeight, byId.get("b").blockHeight], [80, 144, 112, 80]);
+  // Rows of nodes: 0, then below the root's two bookmarks, then below a's one.
+  assert.deepEqual([byId.get("root").y, byId.get("a").y, byId.get("b").y, byId.get("c").y], [0, 188, 188, 344]);
+  assert.equal(layout.height, 344 + 80);
+  assert.match(layout.edges.find((edge) => edge.id === "root:a").path, /^M[\d.]+,144 /);
 });
 
 test("the bookmark button bookmarks a passage, lets go of an existing bookmark, and rows remove theirs", async () => {
