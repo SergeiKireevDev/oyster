@@ -34,6 +34,8 @@
   let modalContent = $derived(resolveModalContent($modalState.content, $modalState.context));
   let hasFolderTitleIcon = $derived(FOLDER_MODAL_CONTENTS.has($modalState.content));
   let isMarkdownReaderModal = $derived(isMarkdownReader($modalState.content, $modalState.context));
+  // Every widget preview opens at full size: a picture, a video or a page all gain from the room.
+  let isWidgetViewerModal = $derived($modalState.content === "pinnedWidgetViewer");
 
   onMount(() => {
     const overlay = overlayElement;
@@ -62,6 +64,7 @@
     id="modal"
     class:wide={$modalState.wide}
     class:markdown-reader-modal={isMarkdownReaderModal}
+    class:widget-viewer-modal={isWidgetViewerModal}
     role="dialog"
     aria-modal={$modalState.open ? "true" : undefined}
     aria-hidden={$modalState.open ? undefined : "true"}

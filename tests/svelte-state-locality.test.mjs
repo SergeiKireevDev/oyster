@@ -39,6 +39,8 @@ test("module-scoped Svelte stores are centralized as explicit application stores
 
 test("mutable module variables are limited to worker caches and store identity counters", () => {
   const allowed = new Set([
+    // The PDF library and its worker are loaded once, on first use, for every viewer.
+    "lib/pdfDocument.js:library",
     "stores/toasts.js:nextToastId",
     "stores/transcriptItems.js:nextItemId",
     "workers/whisper.worker.js:transcriberPromise",

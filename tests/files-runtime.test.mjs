@@ -6,7 +6,7 @@ test("files runtime assembles picker folder browser and explorer controllers wit
   const runtime = createFilesRuntime({
     pickerState: () => ({ curDir: "", showHidden: true, onPick: () => {}, onCancel: null, returnToHublot: false }),
     folderState: () => ({ browsePath: "", showHidden: true, done: null }),
-    explorerState: () => ({ curPath: "", showHidden: true, editPath: "", editContent: "" }),
+    explorerState: () => ({ curPath: "", editPath: "", editContent: "" }),
     picker: ({ state }) => ({
       browse: async () => ({ path: "/tmp", entries: [] }),
       update() {}, updateTitle() {}, openModal() {}, closeModal() {}, showHublots() {},
@@ -24,7 +24,7 @@ test("files runtime assembles picker folder browser and explorer controllers wit
     explorer: ({ state }) => ({
       browse: async () => ({ path: "/tmp", entries: [] }), readFile: async () => "", saveFile: async () => ({}), uploadChunk: async () => ({}),
       createUploadInput: () => ({ addEventListener() {}, click() {} }), update() {}, updateTitle() {}, openModal() {},
-      getShowHidden: () => state.explorer.showHidden, getWorkdir: () => "/tmp", getToken: () => "token",
+      getWorkdir: () => "/tmp", getToken: () => "token",
       setPath: (path) => { state.explorer.curPath = path; }, setEditFile: (path, content) => Object.assign(state.explorer, { editPath: path, editContent: content }), resetState() {}, toast() {},
     }),
   });

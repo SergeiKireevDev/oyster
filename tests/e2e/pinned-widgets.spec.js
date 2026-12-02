@@ -236,6 +236,185 @@ test("pinned Markdown loads relative, absolute, and remote images privately", as
   await expect(reader.locator("img")).toHaveCount(3);
 });
 
+test("a pinned image opens at full size and zooms about the pointer", async ({ page }) => {
+  await login(page);
+  const sessionId = await waitFor(() => currentSessionId(page), { timeout: 30000, label: "a session id" });
+  // A 2400×1600 picture: larger than the window, so its own size is a real zoom.
+  const path = `/workspace/zoom-${Date.now()}.png`;
+  dexec(`node -e '
+    const zlib = require("zlib"), fs = require("fs");
+    const width = 2400, height = 1600;
+    const chunk = (type, data) => {
+      const body = Buffer.concat([Buffer.from(type), data]);
+      const out = Buffer.alloc(body.length + 8);
+      out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE(zlib.crc32(body), body.length + 4);
+      return out;
+    };
+    const header = Buffer.alloc(13);
+    header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4); header.set([8, 2, 0, 0, 0], 8);
+    const row = Buffer.alloc(1 + width * 3);
+    for (let x = 0; x < width; x++) row.set([x % 256, 96, 200 - (x % 200)], 1 + x * 3);
+    const pixels = zlib.deflateSync(Buffer.concat(Array.from({ length: height }, () => row)));
+    fs.writeFileSync(process.argv[1], Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", pixels), chunk("IEND", Buffer.alloc(0))]));
+  ' '${path}'`);
+  expect((await api("POST", "/pinned-widgets", { path, sessionId })).status).toBe(201);
+  await page.locator("#hublots .pinned-widget-cell", { hasText: "zoom-" }).first().locator(".pinned-widget-tile").click();
+
+  // The preview takes the whole window, and the picture is fitted inside its stage.
+  const viewport = page.viewportSize();
+  const dialog = await page.locator("#modal").boundingBox();
+  expect(dialog.width).toBeGreaterThan(viewport.width - 40);
+  expect(dialog.height).toBeGreaterThan(viewport.height - 40);
+  const stage = page.locator(".pinned-image-frame");
+  const image = stage.locator("img");
+  await expect.poll(() => image.evaluate((node) => node.complete && node.naturalWidth)).toBe(2400);
+  const box = () => image.boundingBox();
+  const stageBox = await stage.boundingBox();
+  const fitted = await box();
+  expect(fitted.x).toBeGreaterThanOrEqual(stageBox.x);
+  expect(fitted.y + fitted.height).toBeLessThanOrEqual(stageBox.y + stageBox.height + 1);
+  expect(Math.max(fitted.width / stageBox.width, fitted.height / stageBox.height)).toBeGreaterThan(0.9);
+  /** Which point of the picture is under a point of the screen, as fractions of the picture. */
+  const under = (rect, point) => ({ x: (point.x - rect.x) / rect.width, y: (point.y - rect.y) / rect.height });
+  const corner = { x: fitted.x + fitted.width * 0.9, y: fitted.y + fitted.height * 0.85 };
+
+  // The wheel zooms about the cursor: the bottom-right corner stays under it, not the top-left.
+  await page.mouse.move(corner.x, corner.y);
+  await page.mouse.wheel(0, -400);
+  await expect.poll(async () => (await box()).width).toBeGreaterThan(fitted.width * 2);
+  let held = under(await box(), corner);
+  expect(held.x).toBeCloseTo(0.9, 2);
+  expect(held.y).toBeCloseTo(0.85, 2);
+  await expect(page.locator(".pinned-media-zoom-level")).toHaveText("272%");
+
+  // A drag pans the zoomed picture; Fit puts it back.
+  const before = await box();
+  await page.mouse.down();
+  await page.mouse.move(corner.x - 120, corner.y - 60, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => Math.round((await box()).x - before.x)).toBe(-120);
+  expect(Math.round((await box()).y - before.y)).toBe(-60);
+  await page.getByRole("button", { name: "Fit", exact: true }).click();
+  await expect.poll(async () => Math.round((await box()).width)).toBe(Math.round(fitted.width));
+  expect(Math.round((await box()).x)).toBe(Math.round(fitted.x));
+
+  // A click zooms to the picture's own size about the point clicked, and a second click fits it again.
+  await page.mouse.click(corner.x, corner.y);
+  await expect.poll(async () => Math.round((await box()).width)).toBe(2400);
+  held = under(await box(), corner);
+  expect(held.x).toBeCloseTo(0.9, 2);
+  expect(held.y).toBeCloseTo(0.85, 2);
+  await page.mouse.click(corner.x, corner.y);
+  await expect.poll(async () => Math.round((await box()).width)).toBe(Math.round(fitted.width));
+});
+
+/** Write a two-page PDF into the container: 300×200 point pages, the first filled red and the second blue. */
+function writePdf(path) {
+  const stream = (colour) => `${colour} rg 20 20 260 160 re f`;
+  const page = (contents) => `<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents ${contents} 0 R/Resources<<>>>>`;
+  const content = (text) => `<</Length ${text.length}>>\nstream\n${text}\nendstream`;
+  const objects = [
+    "<</Type/Catalog/Pages 2 0 R>>",
+    "<</Type/Pages/Kids[3 0 R 5 0 R]/Count 2>>",
+    page(4), content(stream("1 0 0")),
+    page(6), content(stream("0 0 1")),
+  ];
+  let body = "%PDF-1.4\n";
+  const offsets = objects.map((object, index) => {
+    const offset = body.length;
+    body += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return offset;
+  });
+  const start = body.length;
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("")}`;
+  body += `trailer\n<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${start}\n%%EOF\n`;
+  // A NUL byte after the end marks the file as binary, as real PDFs are.
+  const bytes = Buffer.concat([Buffer.from(body, "latin1"), Buffer.alloc(1)]);
+  dexec(`sh -c 'echo ${bytes.toString("base64")} | base64 -d > "${path}"'`);
+}
+
+/** The colour at the middle of a drawn PDF page. */
+const pageColour = (canvas) => canvas.evaluate((node) => {
+  const [red, green, blue] = node.getContext("2d").getImageData(Math.floor(node.width / 2), Math.floor(node.height / 2), 1, 1).data;
+  return [red, green, blue];
+});
+
+test("a pinned PDF is drawn page by page at full size", async ({ page }) => {
+  await login(page);
+  const sessionId = await waitFor(() => currentSessionId(page), { timeout: 30000, label: "a session id" });
+  const path = `/workspace/report-${Date.now()}.pdf`;
+  writePdf(path);
+  const created = await api("POST", "/pinned-widgets", { path, sessionId });
+  expect([created.status, created.json.widget.mimeType]).toEqual([201, "application/pdf"]);
+  await page.locator("#hublots .pinned-widget-cell", { hasText: "report-" }).first().locator(".pinned-widget-tile").click();
+
+  const viewer = page.getByRole("region", { name: /^PDF viewer: report-/ });
+  await expect(viewer.locator(".pinned-media-toolbar > span")).toHaveText("PDF · 2 pages");
+  const pages = viewer.locator("canvas.pinned-pdf-page");
+  await expect(pages).toHaveCount(2);
+  await expect.poll(() => pageColour(pages.nth(0))).toEqual([255, 0, 0]);
+  await expect.poll(() => pageColour(pages.nth(1))).toEqual([0, 0, 255]);
+
+  // The preview takes the whole window and a page spans the width of the viewer.
+  const viewport = page.viewportSize();
+  const dialog = await page.locator("#modal").boundingBox();
+  expect(dialog.width).toBeGreaterThan(viewport.width - 40);
+  expect(dialog.height).toBeGreaterThan(viewport.height - 40);
+  const fitted = await pages.first().boundingBox();
+  expect(fitted.width).toBeGreaterThan(dialog.width - 80);
+  expect(fitted.height / fitted.width).toBeCloseTo(200 / 300, 2);
+
+  // Zooming redraws the page larger; Fit width returns to it.
+  await viewer.getByRole("button", { name: "Zoom in" }).click();
+  await expect(viewer.locator(".pinned-media-zoom-level")).toHaveText("125%");
+  await expect.poll(async () => Math.round((await pages.first().boundingBox()).width / fitted.width * 100)).toBeGreaterThan(120);
+  await viewer.getByRole("button", { name: "Fit width" }).click();
+  await expect.poll(async () => Math.round((await pages.first().boundingBox()).width)).toBe(Math.round(fitted.width));
+});
+
+test("the file explorer edits text at full size and previews PDFs and pictures", async ({ page }) => {
+  await login(page);
+  const stamp = Date.now();
+  const notes = `aaa-notes-${stamp}.txt`;
+  const report = `aab-report-${stamp}.pdf`;
+  expect((await api("POST", "/file-save", { path: `/workspace/${notes}`, content: "first line\n" })).status).toBe(200);
+  expect((await api("POST", "/file-save", { path: `/workspace/.hidden-${stamp}`, content: "dot file\n" })).status).toBe(200);
+  writePdf(`/workspace/${report}`);
+  await page.locator("#hublots .pinned-widget-cell", { hasText: "Files" }).first().locator(".pinned-widget-tile").click();
+  await expect(page.locator("#mTitle")).toHaveText("File explorer");
+
+  // Hidden files are always listed; there is no button to hide them.
+  await expect(page.locator("#mBody")).toContainText(`.hidden-${stamp}`);
+  await expect(page.locator("#mActions").getByRole("button", { name: /hidden files/i })).toHaveCount(0);
+
+  // The editor takes the whole window and shows the file in the code font.
+  await page.getByRole("button", { name: `Edit ${notes}` }).click();
+  const editor = page.locator("textarea.file-editor");
+  await expect(editor).toHaveValue("first line\n");
+  const viewport = page.viewportSize();
+  const editing = await editor.boundingBox();
+  expect(editing.width).toBeGreaterThan(viewport.width - 100);
+  expect(editing.height).toBeGreaterThan(viewport.height - 280);
+  expect(await editor.evaluate((node) => getComputedStyle(node).fontFamily)).toMatch(/mono/i);
+  await editor.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("second line");
+  await page.keyboard.press("Control+s");
+  await expect.poll(() => dexec(`cat /workspace/${notes}`)).toBe("first line\nsecond line");
+  await page.getByRole("button", { name: "← Back" }).click();
+
+  // A PDF is drawn in place of the editor instead of being refused as a binary file.
+  await page.getByRole("button", { name: `Edit ${report}` }).click();
+  await expect(page.locator("#mTitle")).toHaveText(report);
+  const viewer = page.getByRole("region", { name: `PDF viewer: ${report}` });
+  await expect(viewer.locator(".pinned-media-toolbar > span")).toHaveText("PDF · 2 pages");
+  await expect.poll(() => pageColour(viewer.locator("canvas.pinned-pdf-page").first())).toEqual([255, 0, 0]);
+  await expect(page.locator("#mActions").getByRole("link", { name: "Download" })).toHaveAttribute("download", report);
+  await page.getByRole("button", { name: "← Back" }).click();
+  await expect(page.locator("#mTitle")).toHaveText("File explorer");
+  await expect(page.getByRole("button", { name: `Edit ${notes}` })).toBeVisible();
+});
+
 test("pinned Markdown renders Mermaid diagrams", async ({ page }) => {
   await login(page);
   const sessionId = await waitFor(() => currentSessionId(page), {

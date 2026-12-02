@@ -55,6 +55,8 @@ test("Svelte-managed document and element integrations stay on the approved list
     "components/OptionPickerModal.svelte:<svelte:document onkeydowncapture={handleKeydown} />",
     "components/Overlays.svelte:use:modalKeyboardNavigation={{ isOpen: () => $modalState.open, content: () => $modalState.content }}",
     "components/Overlays.svelte:use:modalFocusManagement={{ open: $modalState.open, identity: $modalState.content }}",
+    // Draws a PDF page when it nears the viewport; covered by pdf-viewer.test.mjs.
+    "components/PdfArtifact.svelte:use:pdfPage={{ pdf, number, width: pageWidth }}",
     "components/PinnedWidgetGrid.svelte:<span class={`pinned-widget-icon kind-${widget.kind}`} aria-hidden=\"true\" use:monitorPreview={widget}>",
     "components/SessionPickerModal.svelte:use:focusOnMount",
     'components/SessionSidebar.svelte:<aside id="sessions" aria-label="Sessions" use:blockingSurface={{ drawer: true, media: "(max-width: 960px)", onClose: closeDrawer }}>',

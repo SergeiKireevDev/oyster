@@ -513,7 +513,8 @@
   #modal .m-actions .chip { font-size: 13px; padding: 6px 14px; }
   #modal .modal-primary-action { padding: 6px 16px; }
   #modal .modal-flex-control { flex: 1; max-width: 100%; }
-  #modal .modal-code-editor {
+  /* Named as a text area so it outranks the dialog's text areas above, which take the dialog's own font. */
+  #modal .m-body textarea.modal-code-editor {
     width: 100%;
     resize: vertical;
     box-sizing: border-box;
@@ -537,6 +538,12 @@
     #modal:has(.thread-tree) { border-radius: 10px; }
     #modal:has(.thread-tree) .m-title { padding: 12px 12px 6px; }
     #modal:has(.thread-tree) .m-body { padding: 4px 8px 8px; }
+  }
+  /* Editing or previewing a file takes the whole window, like a widget's preview. */
+  #modal:has(.file-editor-form, .file-preview) { width: 100%; max-width: none; height: 100%; max-height: none; }
+  #modal:has(.file-editor-form, .file-preview) .m-body { display: flex; flex: 1; flex-direction: column; overflow: hidden; }
+  @media (max-width: 760px) {
+    #modal:has(.file-editor-form, .file-preview) { width: calc(100vw - 12px); height: calc(100dvh - 12px); max-height: calc(100dvh - 12px); flex: none; border-radius: 10px; }
   }
 
   .msg-flash {
@@ -1051,26 +1058,41 @@ html[data-theme="light"] .toast.error { box-shadow: inset 3px 0 0 color-mix(in s
   font-weight: 750;
   line-height: 1;
 }
+/* A picture is fitted to its stage and zoomed and panned with a transform (see lib/imageZoomController.js),
+   so the stage never scrolls and keeps every touch gesture for itself. */
 .pinned-image-frame,
 .pinned-svg-stage {
-  display: grid;
-  place-items: center;
-  overflow: auto;
+  position: relative;
+  overflow: hidden;
   border: 0;
   cursor: zoom-in;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
-.pinned-image-frame { width: 100%; height: 100%; min-height: 55vh; padding: 0; background: transparent; }
+.pinned-image-frame.zoomed,
+.pinned-svg-stage.zoomed { cursor: grab; }
 .pinned-image-frame img,
-.pinned-svg-stage img { display: block; max-width: 100%; object-fit: contain; }
-.pinned-image-frame img { max-height: 70vh; }
-.pinned-image-frame.zoomed { place-items: start; cursor: zoom-out; }
-.pinned-image-frame.zoomed img { max-width: none; max-height: none; }
+.pinned-svg-stage img {
+  position: absolute;
+  inset: var(--stage-padding, 12px);
+  display: block;
+  max-width: calc(100% - 2 * var(--stage-padding, 12px));
+  max-height: calc(100% - 2 * var(--stage-padding, 12px));
+  margin: auto;
+  object-fit: contain;
+  transform-origin: center;
+  will-change: transform;
+}
+.pinned-media-zoom { display: flex; flex: none; align-items: center; gap: 6px; }
+.pinned-media-zoom-level { min-width: 5ch; text-align: center; }
 .pinned-media-toolbar { display: flex; min-height: 38px; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 4px 8px; color: var(--muted); font: 10px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
 .pinned-media-toolbar > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pinned-media-toolbar .chip { min-height: 30px; flex: none; padding: 5px 11px; font: inherit; letter-spacing: .04em; }
-#modal.markdown-reader-modal { width: min(1120px, calc(100vw - 32px)); max-width: 1120px; height: min(92dvh, 940px); max-height: calc(100dvh - 32px); }
-#modal.markdown-reader-modal .m-body { display: flex; min-height: 0; flex: 1; padding: 6px 12px 12px; overflow: hidden; }
-#modal.markdown-reader-modal .pinned-widget-viewer { min-height: 0; flex: 1; }
+/* A widget's preview takes the whole window it is given, whatever it shows. */
+#modal.widget-viewer-modal { width: 100%; max-width: none; height: 100%; max-height: none; }
+#modal.widget-viewer-modal .m-body { display: flex; min-height: 0; flex: 1; padding: 6px 12px 12px; overflow: hidden; }
+#modal.widget-viewer-modal .pinned-widget-viewer { min-width: 0; min-height: 0; flex: 1; }
 #overlay:has(#modal.markdown-reader-modal .mermaid-explorer) {
   padding:
     max(4px, env(safe-area-inset-top))
@@ -1382,13 +1404,13 @@ html[data-theme="light"] .diff-line.diff-meta { color: #4b5563; }
 .collection-load-more { width: 100%; margin: 5px 0; padding: 7px 10px; border: 1px dashed var(--border); border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; }
 .collection-load-more:hover, .collection-load-more:focus-visible { border-color: var(--accent); color: var(--text); }
 @media (max-width: 760px) {
-  #modal.markdown-reader-modal { width: calc(100vw - 12px); height: calc(100dvh - 12px); max-height: calc(100dvh - 12px); border-radius: 10px; }
+  #modal.widget-viewer-modal { width: calc(100vw - 12px); height: calc(100dvh - 12px); max-height: calc(100dvh - 12px); flex: none; border-radius: 10px; }
   .artifact-state { max-width: calc(100% - 20px); flex-wrap: wrap; }
   .artifact-state .chip { min-height: 38px; }
-  #modal.markdown-reader-modal .m-title { padding: 12px 12px 6px; }
-  #modal.markdown-reader-modal .m-body { padding: 4px 6px 8px; }
-  #modal.markdown-reader-modal .pinned-widget-viewer { min-height: 0; }
-  #modal.markdown-reader-modal .pinned-widget-viewer-actions { gap: 6px; padding-top: 8px; }
+  #modal.widget-viewer-modal .m-title { padding: 12px 12px 6px; }
+  #modal.widget-viewer-modal .m-body { padding: 4px 6px 8px; }
+  #modal.widget-viewer-modal .pinned-widget-viewer { min-height: 0; }
+  #modal.widget-viewer-modal .pinned-widget-viewer-actions { gap: 6px; padding-top: 8px; }
   .pinned-media-toolbar { min-height: 40px; padding: 0 2px 6px; }
   .pinned-media-toolbar .chip { min-height: 38px; }
   .pinned-monitor-output { padding: 12px; }

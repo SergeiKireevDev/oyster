@@ -43,8 +43,9 @@ test("runtime-dependent geometry uses named style state rather than static decla
 test("image artifact viewers share their common frame and media styles", () => {
   const styles = readFileSync(new URL("../public/src/style.css", import.meta.url), "utf8");
 
-  assert.match(styles, /\.pinned-image-frame,\s*\.pinned-svg-stage\s*\{[^}]*display: grid;[^}]*place-items: center;[^}]*overflow: auto;/);
-  assert.match(styles, /\.pinned-image-frame img,\s*\.pinned-svg-stage img\s*\{[^}]*max-width: 100%;[^}]*object-fit: contain;/);
+  // The stage never scrolls: its picture is fitted, then zoomed and panned with a transform.
+  assert.match(styles, /\.pinned-image-frame,\s*\.pinned-svg-stage\s*\{[^}]*position: relative;[^}]*overflow: hidden;[^}]*touch-action: none;/);
+  assert.match(styles, /\.pinned-image-frame img,\s*\.pinned-svg-stage img\s*\{[^}]*max-width: calc\(100% - [^;]+;[^}]*max-height: calc\(100% - [^;]+;[^}]*object-fit: contain;[^}]*transform-origin: center;/);
 });
 
 test("Header owns its layout and presentation styles", () => {

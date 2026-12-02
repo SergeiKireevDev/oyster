@@ -22,6 +22,8 @@ const AUTH_FAIL_MAX_CLIENTS = 10_000;
 
 const MIME_TYPES = new Map([
   [".js", "text/javascript; charset=utf-8"],
+  // The PDF viewer's worker is emitted as a module file; a module is refused without a script type.
+  [".mjs", "text/javascript; charset=utf-8"],
   [".css", "text/css; charset=utf-8"],
   [".html", "text/html; charset=utf-8"],
   [".webmanifest", "application/manifest+json; charset=utf-8"],

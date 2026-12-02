@@ -523,7 +523,7 @@ const resourceAssembly = createResourceAssembly({
   files: {
   pickerState: () => ({ curDir: "", showHidden: true, onPick: composerOperations.insertText, onCancel: null, returnToHublot: false }),
   folderState: () => ({ browsePath: "", showHidden: true, done: null, workspaceId: null, title: "" }),
-  explorerState: () => ({ curPath: "", showHidden: true, editPath: "", editContent: "" }),
+  explorerState: () => ({ curPath: "", editPath: "", editContent: "" }),
   picker: ({ state }) => ({
     browse: (path) => browseFiles(fetch, path),
     update: updateFilePicker,
@@ -583,12 +583,11 @@ const resourceAssembly = createResourceAssembly({
     update: updateFileExplorer,
     updateTitle: (title) => updateModal({ title }),
     openModal,
-    getShowHidden: () => get(fileExplorer).showHidden,
     getWorkdir: () => getWorkdir(),
     getToken: () => token,
     setPath: (path) => { state.explorer.curPath = path; },
     setEditFile: (path, content) => Object.assign(state.explorer, { editPath: path, editContent: content }),
-    resetState: (path) => Object.assign(state.explorer, { curPath: path, showHidden: true, editPath: "", editContent: "" }),
+    resetState: (path) => Object.assign(state.explorer, { curPath: path, editPath: "", editContent: "" }),
     toast: addToast,
   }),
   },

@@ -1,6 +1,6 @@
 <script>
   import { onDestroy } from "svelte";
-  import HtmlArtifact from "./HtmlArtifact.svelte";
+  import FileArtifact from "./FileArtifact.svelte";
   import ImageArtifact from "./ImageArtifact.svelte";
   import SvgArtifact from "./SvgArtifact.svelte";
   import VideoArtifact from "./VideoArtifact.svelte";
@@ -35,6 +35,9 @@
   const htmlSource = $derived(widget.id ? browserActions.pinnedWidgetHtmlSource(widget.id) : "");
   const download = $derived(widget.path ? browserActions.fileDownload(widget.path) : null);
   const isHtml = $derived(String(widget.mimeType ?? "").startsWith("text/html"));
+  // A PDF pinned before PDFs had a preview carries a generic type: go by its name as well.
+  const isPdf = $derived(widget.kind === "file" && (widget.mimeType === "application/pdf" || /\.pdf$/i.test(String(widget.path ?? ""))));
+  const fileKind = $derived(isHtml ? "html" : isPdf ? "pdf" : "");
   const navigation = $derived(buildPinnedWidgetViewerNavigation($pinnedWidgets, widget.id));
   const copyRawState = $derived(copyFeedback.widgetId === widget.id ? copyFeedback.status : "idle");
   const copyRawLabel = $derived(COPY_RAW_LABELS[copyRawState] ?? COPY_RAW_LABELS.idle);
@@ -129,10 +132,8 @@
         <MarkdownArtifact source={widget.content ?? ""} label={widget.label} resolveImageSource={resolveMarkdownImage} onExploreChange={setDiagramExplorerActive} />
       {:else if widget.kind === "monitoring"}
         <MonitoringArtifact content={widget.content ?? ""} format={widget.format ?? "text"} />
-      {:else if isHtml}
-        <HtmlArtifact src={htmlSource} label={widget.label} />
       {:else}
-        <p class="pinned-widget-unavailable" role="status">A preview is not available for this artifact.</p>
+        <FileArtifact kind={fileKind} {htmlSource} mediaSource={source} label={widget.label} />
       {/if}
     </div>
   {/key}

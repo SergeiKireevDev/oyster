@@ -17,7 +17,7 @@ const svgViewer = readFileSync(
   "utf8",
 );
 
-const artifactKinds = ["image", "svg", "video", "html"];
+const artifactKinds = ["image", "svg", "video", "html", "pdf"];
 
 test("ArtifactLoadState documents every supported artifact and resource status", () => {
   const kindType = source.match(/@typedef \{([^}]+)\} ArtifactKind/)?.[1] ?? "";

@@ -207,7 +207,9 @@ test("Markdown raster images SVG vectors and video use native Svelte artifact di
   const svg = component("SvgArtifact.svelte");
   const video = component("VideoArtifact.svelte");
   assert.match(viewer, /<MarkdownArtifact/);
-  assert.match(viewer, /<HtmlArtifact/);
+  // Files that are not media are dispatched by FileArtifact: an HTML page, a PDF, or no preview.
+  assert.match(viewer, /<FileArtifact kind=\{fileKind\}/);
+  assert.match(component("FileArtifact.svelte"), /<HtmlArtifact src=\{htmlSource\}[\s\S]*<PdfArtifact src=\{mediaSource\}/);
   assert.match(viewer, /<ImageArtifact/);
   assert.match(viewer, /widget\.mimeType === "image\/svg\+xml"/);
   assert.match(viewer, /<SvgArtifact/);
@@ -236,9 +238,11 @@ test("Markdown raster images SVG vectors and video use native Svelte artifact di
   const overlays = component("Overlays.svelte");
   const styles = readFileSync(new URL("../public/src/style.css", import.meta.url), "utf8");
   assert.match(overlays, /class:markdown-reader-modal=/);
-  assert.match(styles, /#modal\.markdown-reader-modal[^}]*max-width: 1120px/);
+  // Every widget preview takes the whole window; the Markdown page keeps its own reading width.
+  assert.match(overlays, /class:widget-viewer-modal=\{isWidgetViewerModal\}/);
+  assert.match(styles, /#modal\.widget-viewer-modal \{ width: 100%; max-width: none; height: 100%; max-height: none; \}/);
   assert.match(styles, /\.pinned-markdown-viewer\s*\{[\s\S]*width: min\(100%, 78ch\)/);
-  assert.match(styles, /@media \(max-width: 760px\)[\s\S]*#modal\.markdown-reader-modal[^}]*100dvh/);
+  assert.match(styles, /@media \(max-width: 760px\)[\s\S]*#modal\.widget-viewer-modal[^}]*100dvh/);
   assert.match(image, /<img\s+[\s\S]*?\{src\}[\s\S]*?alt=\{accessibleLabel\}/);
   assert.match(svg, /SVG remains in the browser's inert image context/);
   assert.match(svg, /<img\s+[\s\S]*?\{src\}[\s\S]*?alt=\{accessibleLabel\}/);
