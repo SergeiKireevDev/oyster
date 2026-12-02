@@ -25,7 +25,7 @@ test("component browser and imperative listener inventory is explicit", () => {
   assert.deepEqual(locations(/\b(?:document|window)\b|\.(?:add|remove)EventListener\(/), [
     "components/Menu.svelte:100:<svelte:document onclick={close} />",
     "components/OptionPickerModal.svelte:89:<svelte:document onkeydowncapture={handleKeydown} />",
-    "components/threads/ThreadSelectionToolbar.svelte:137:<svelte:document onselectionchange={measurement.schedule} onscrollcapture={measurement.schedule} onpointerdowncapture={pointerPressed} onpointerup={releasePress} onpointercancel={releasePress} onclick={tapped} />",
+    "components/threads/ThreadSelectionToolbar.svelte:152:<svelte:document onselectionchange={measurement.schedule} onscrollcapture={measurement.schedule} onpointerdowncapture={pointerPressed} onpointerup={releasePress} onpointercancel={releasePress} onclick={tapped} />",
   ]);
 
   const transcript = source(new URL("components/Transcript.svelte", root));
@@ -62,7 +62,7 @@ test("Svelte-managed document and element integrations stay on the approved list
     'components/SessionSidebar.svelte:<div use:attachHarnessChooser class="session-harness-popover" popover="auto" role="dialog" aria-label="Choose session harness">',
     "components/Tutorial.svelte:use:tutorialPresentation={{",
     // Quote highlighting is a best-effort decoration; its matching and its links are unit-tested in threads-client.
-    'components/threads/ThreadMarkers.svelte:<div class="thread-markers" class:expanded use:highlightThreadQuotes={quoteLinks}>',
+    'components/threads/ThreadMarkers.svelte:<div class="thread-markers" class:expanded use:highlightThreadQuotes={quoteLinks} use:highlightThreadQuotes={bookmarkMarks}>',
     // The selection toolbar follows the text selection; its placement is covered by the threads E2E test.
     "components/threads/ThreadSelectionToolbar.svelte:<svelte:document onselectionchange={measurement.schedule} onscrollcapture={measurement.schedule} onpointerdowncapture={pointerPressed} onpointerup={releasePress} onpointercancel={releasePress} onclick={tapped} />",
     "components/threads/ThreadSelectionToolbar.svelte:use:reportNode={toolbarMounted}",

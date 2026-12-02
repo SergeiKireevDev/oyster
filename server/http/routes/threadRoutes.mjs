@@ -8,7 +8,7 @@ const HTTP_NOT_FOUND = 404;
 const HTTP_INTERNAL_SERVER_ERROR = 500;
 const INVALID_SESSION_ERROR = "a valid session key is required";
 
-/** Thread creation, family listing and deletion over the thread service. */
+/** Thread creation, family listing and deletion, and bookmarks, over the thread service. */
 export function createThreadRoutes({ state, requestContext, threads, deleteSession }) {
   if (!state?.sessionReferences || typeof state.sessionReferences.parse !== "function") {
     throw new TypeError("state with session reference operations is required");
@@ -16,7 +16,7 @@ export function createThreadRoutes({ state, requestContext, threads, deleteSessi
   if (!requestContext || typeof requestContext.json !== "function" || typeof requestContext.readJsonBody !== "function") {
     throw new TypeError("requestContext response and JSON body helpers are required");
   }
-  for (const method of ["tree", "create", "find", "sessionReference", "forget"]) {
+  for (const method of ["tree", "create", "find", "sessionReference", "forget", "addBookmark", "removeBookmark"]) {
     if (typeof threads?.[method] !== "function") throw new TypeError(`thread service requires ${method}()`);
   }
   if (typeof deleteSession !== "function") throw new TypeError("deleteSession must be a function");
@@ -52,6 +52,24 @@ export function createThreadRoutes({ state, requestContext, threads, deleteSessi
       if (!reference) { json(res, HTTP_BAD_REQUEST, { error: INVALID_SESSION_ERROR }); return; }
       try { json(res, HTTP_CREATED, await threads.create(reference, body)); }
       catch (error) { fail(res, error, "create thread"); }
+    },
+
+    // Bookmark a passage quoted from a reply; the same passage of the same reply is bookmarked once.
+    "POST /bookmarks": async (req, res) => {
+      const body = await readJsonBody(req, res);
+      if (body === undefined) return;
+      const reference = parseSessionKey(body?.sessionKey);
+      if (!reference) { json(res, HTTP_BAD_REQUEST, { error: INVALID_SESSION_ERROR }); return; }
+      try { json(res, HTTP_CREATED, { bookmark: await threads.addBookmark(reference, body) }); }
+      catch (error) { fail(res, error, "bookmark"); }
+    },
+
+    "DELETE /bookmarks": async (_req, res, url) => {
+      const id = String(url.searchParams.get("id") ?? "");
+      try {
+        if (!id || !await threads.removeBookmark(id)) { json(res, HTTP_NOT_FOUND, { error: "no such bookmark" }); return; }
+        json(res, HTTP_OK, { deleted: id });
+      } catch (error) { fail(res, error, "delete bookmark"); }
     },
 
     // Deleting a thread deletes its session and, through the session route, every thread beneath it.

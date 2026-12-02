@@ -164,6 +164,16 @@ function parseCreateInput(input) {
   return { question, quote, text, anchorEntryId, ...parseSessionSettings(input) };
 }
 
+function parseBookmarkInput(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw threadError(HTTP_BAD_REQUEST, "request body must be a JSON object");
+  const quote = requireText(input.quote, "quote", MAX_QUOTE_BYTES).trim();
+  const anchorEntryId = input.anchorEntryId;
+  if (typeof anchorEntryId !== "string" || !anchorEntryId || anchorEntryId.length > MAX_ENTRY_ID_CHARS) {
+    throw threadError(HTTP_BAD_REQUEST, "anchorEntryId must identify the quoted reply");
+  }
+  return { quote, anchorEntryId };
+}
+
 function requireDependencies(dependencies) {
   for (const [name, value] of Object.entries(dependencies)) {
     if (typeof value !== "function") throw new TypeError(`thread service requires ${name}()`);
@@ -184,10 +194,11 @@ export function createThreadService({
   createId = randomUUID,
 } = {}) {
   const repository = appStore?.repositories?.threads;
+  const bookmarkRepository = appStore?.repositories?.bookmarks;
   const sessions = appStore?.repositories?.sessions;
   const sessionReferences = state?.sessionReferences;
   if (!state || !(state.runners instanceof Map) || !sessionReferences) throw new TypeError("thread service requires runner state and session references");
-  if (!repository || !sessions) throw new TypeError("thread service requires the threads and sessions repositories");
+  if (!repository || !sessions || !bookmarkRepository) throw new TypeError("thread service requires the threads, bookmarks and sessions repositories");
   if (!catalog || typeof catalog.messages !== "function" || typeof catalog.findById !== "function") throw new TypeError("thread service requires a session catalog");
   if (!runnerDrivers || typeof runnerDrivers.get !== "function") throw new TypeError("thread service requires the runner driver registry");
   requireDependencies({ ensureSessionOwner, now, createId });
@@ -221,6 +232,16 @@ export function createThreadService({
       forkMode: row.fork_mode,
       createdAt: row.created_at,
     });
+  }
+
+  function describeBookmark(row) {
+    return {
+      id: row.id,
+      sessionKey: sessionReferences.serialize(reference(row, "session")),
+      anchorEntryId: row.anchor_entry_id,
+      quote: row.quote,
+      createdAt: row.created_at,
+    };
   }
 
   function remember(row) {
@@ -360,6 +381,7 @@ export function createThreadService({
     const own = owner ? await repository.findBySessionOwner(owner.id) : null;
     const rootRef = own ? reference(own, "root") : sessionRef;
     const rows = owner ? await repository.listForRoot(own?.root_owner_id ?? owner.id) : [];
+    const bookmarks = owner ? await bookmarkRepository.listForRoot(own?.root_owner_id ?? owner.id) : [];
     const rootSummary = await sessionSummary(rootRef);
     const threads = await Promise.all(rows.map(async (row) => {
       const threadRef = reference(row, "session");
@@ -383,7 +405,28 @@ export function createThreadService({
         ...runnerStatus(rootRef),
       },
       threads,
+      // Every passage bookmarked in the family, in the root session or in any of its threads.
+      bookmarks: bookmarks.map(describeBookmark),
     };
+  }
+
+  /** Bookmark a passage quoted from a reply of `sessionRef`. */
+  async function addBookmark(sessionRef, input) {
+    const { quote, anchorEntryId } = parseBookmarkInput(input);
+    if (!await sessionSummary(sessionRef) && !findRunner(sessionRef)) throw threadError(HTTP_NOT_FOUND, "this session has no saved history to bookmark yet");
+    const owner = await ensureSessionOwner(sessionRef);
+    return describeBookmark(await bookmarkRepository.create({ id: createId(), sessionOwnerId: owner.id, anchorEntryId, quote, createdAt: now() }));
+  }
+
+  async function removeBookmark(id) {
+    return await bookmarkRepository.delete(id) > 0;
+  }
+
+  /** How many bookmarks each family holds, by the session key of its root. */
+  async function bookmarkCounts() {
+    const counts = new Map();
+    for (const row of await bookmarkRepository.countByRoot()) counts.set(sessionReferences.serialize(reference(row, "root")), row.bookmarks);
+    return counts;
   }
 
   async function forkEntrySession(parentRef, { entryId, cwd }) {
@@ -523,6 +566,9 @@ export function createThreadService({
     stopRunnerFamily,
     tree,
     create,
+    addBookmark,
+    removeBookmark,
+    bookmarkCounts,
     forget,
   });
 }

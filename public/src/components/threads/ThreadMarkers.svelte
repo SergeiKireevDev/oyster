@@ -1,22 +1,24 @@
 <script>
   import { formatRelativeTime } from "../../lib/relativeTime.js";
   import { highlightThreadQuotes } from "../../lib/threadQuoteHighlights.js";
-  import { quoteSnippet } from "../../features/threads/threadModel.js";
+  import { bookmarkCountLabel, quoteSnippet } from "../../features/threads/threadModel.js";
   import { getUiActionRegistry } from "../../runtime/uiActionContext.js";
-  import { THREAD_DELETE_ACTION, THREAD_OPEN_ACTION } from "../../runtime/uiActionNames.js";
+  import { THREAD_BOOKMARK_DELETE_ACTION, THREAD_DELETE_ACTION, THREAD_OPEN_ACTION } from "../../runtime/uiActionNames.js";
   import { expandedThreadAnchors, toggleThreadAnchor } from "../../stores/threads.js";
 
   /**
-   * The threads opened on one reply: a pill that expands into one row per
-   * thread. Each row opens that thread's own session.
+   * The threads opened on one reply and the passages bookmarked in it: a pill
+   * that expands into one row per thread and per bookmark. A thread's row opens
+   * that thread's own session.
    *
    * @typedef {object} Props
    * @property {Array<Record<string, any>>} [threads]
+   * @property {Array<Record<string, any>>} [bookmarks]
    * @property {string} [anchorKey] identifies the reply, so its list stays open across re-renders
    */
 
   /** @type {Props} */
-  let { threads = [], anchorKey = "" } = $props();
+  let { threads = [], bookmarks = [], anchorKey = "" } = $props();
 
   const uiActions = getUiActionRegistry();
   const expanded = $derived($expandedThreadAnchors.has(anchorKey));
@@ -24,7 +26,9 @@
 
   const working = $derived(threads.some((thread) => thread.alive && thread.busy));
   const unread = $derived(threads.some((thread) => thread.attentionUnread));
-  const summary = $derived(`${threads.length} thread${threads.length === 1 ? "" : "s"}`);
+  const summary = $derived([threads.length ? `${threads.length} thread${threads.length === 1 ? "" : "s"}` : "", bookmarkCountLabel(bookmarks.length)].filter(Boolean).join(" · "));
+  const bookmarkMarks = $derived({ name: "thread-bookmark", quotes: bookmarks.map((bookmark) => bookmark.quote) });
+  const bookmarkRows = $derived(bookmarks.map((bookmark) => ({ bookmark, snippet: quoteSnippet(bookmark.quote) })));
   // The passages the threads quote are tinted in the reply above, and link to their thread.
   const quoteLinks = $derived({
     quotes: threads.map((thread) => thread.quote),
@@ -53,9 +57,10 @@
   const toggle = () => toggleThreadAnchor(anchorKey);
   const open = (thread) => uiActions.invoke(THREAD_OPEN_ACTION, thread);
   const remove = (thread) => uiActions.invoke(THREAD_DELETE_ACTION, thread);
+  const removeBookmark = (bookmark) => uiActions.invoke(THREAD_BOOKMARK_DELETE_ACTION, bookmark);
 </script>
 
-<div class="thread-markers" class:expanded use:highlightThreadQuotes={quoteLinks}>
+<div class="thread-markers" class:expanded use:highlightThreadQuotes={quoteLinks} use:highlightThreadQuotes={bookmarkMarks}>
   <button
     type="button"
     class="thread-pill"
@@ -83,6 +88,15 @@
             <span class="thread-row-meta">{row.meta}</span>
           </button>
           <button type="button" class="thread-row-delete" title="Delete thread" aria-label={`Delete thread: ${row.thread.label}`} onclick={() => remove(row.thread)}>✕</button>
+        </li>
+      {/each}
+      {#each bookmarkRows as row (row.bookmark.id)}
+        <li class="thread-row bookmark-row">
+          <span class="thread-row-open bookmark-row-text">
+            <span class="thread-row-heading"><span class="thread-row-label">Bookmark</span></span>
+            <span class="thread-row-quote">“{row.snippet}”</span>
+          </span>
+          <button type="button" class="thread-row-delete" title="Remove bookmark" aria-label={`Remove bookmark: ${row.snippet}`} onclick={() => removeBookmark(row.bookmark)}>✕</button>
         </li>
       {/each}
     </ul>
@@ -177,6 +191,8 @@
   }
 
   .thread-row-open:hover { border-color: var(--border); background: var(--surface-hover); }
+  .bookmark-row-text, .bookmark-row-text:hover { border-color: transparent; background: transparent; cursor: default; }
+  .bookmark-row .thread-row-label { color: color-mix(in srgb, var(--yellow) 70%, var(--text)); }
 
   .thread-row-heading { display: flex; align-items: center; gap: 7px; }
   .thread-row-label { font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }

@@ -92,6 +92,8 @@ export const HEADER_CHOOSE_THINKING_ACTION = "header.chooseThinking";
 export const HEADER_OPEN_CONFIG_ACTION = "header.openConfig";
 export const SETTINGS_CHANGED_ACTION = "settings.changed";
 
+export const THREAD_BOOKMARK_ACTION = "thread.bookmark";
+export const THREAD_BOOKMARK_DELETE_ACTION = "thread.bookmark.delete";
 export const THREAD_START_ACTION = "thread.start";
 export const THREAD_OPEN_ACTION = "thread.open";
 export const THREAD_NAVIGATE_ACTION = "thread.navigate";

@@ -7,6 +7,7 @@ const EMPTY_FAMILY = Object.freeze({
   currentThreadId: null,
   root: null,
   threads: Object.freeze([]),
+  bookmarks: Object.freeze([]),
 });
 
 /** The family (root session plus every thread) the open session belongs to, as last fetched. */
@@ -77,6 +78,7 @@ export const threadView = derived([threadFamily, appSession], ([family, session]
     rootSessionKey: fresh ? family.rootSessionKey : null,
     root: fresh && family.root ? liveStatus(family.root, runnerBySessionKey) : null,
     threads,
+    bookmarks: fresh ? family.bookmarks : [],
     current: fresh ? threads.find((thread) => thread.id === family.currentThreadId) ?? null : null,
     harness: current?.harness ?? null,
     busy: Boolean(session.busy),

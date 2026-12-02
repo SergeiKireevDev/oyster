@@ -4,9 +4,9 @@
   import { reportNode } from "../../lib/nodeReporter.js";
   import { blockIsCurrent, paintSelectedBlock, replyBlocksAt, sameBlock } from "../../lib/threadBlockSelectionDom.js";
   import { clearTextSelection, placeReplyToolbar, readReplySelection } from "../../lib/threadSelectionDom.js";
-  import { nextBlockSelection, THREAD_QUESTIONS } from "../../features/threads/threadModel.js";
+  import { findBookmark, nextBlockSelection, THREAD_QUESTIONS } from "../../features/threads/threadModel.js";
   import { getUiActionRegistry } from "../../runtime/uiActionContext.js";
-  import { THREAD_START_ACTION } from "../../runtime/uiActionNames.js";
+  import { THREAD_BOOKMARK_ACTION, THREAD_START_ACTION } from "../../runtime/uiActionNames.js";
   import { threadBlockSelected, threadDraft, threadPending, threadView } from "../../stores/threads.js";
   import { transcriptItems } from "../../stores/transcriptItems.js";
 
@@ -43,6 +43,11 @@
   const forkMode = $derived(harnesses.find((harness) => harness.id === ($threadView.harness ?? "pi"))?.threadFork ?? null);
   const blocked = $derived(Boolean(selected) && $threadView.busy && (forkMode === "tip" || selected.last));
   const hint = $derived(blocked ? "Available once the reply has finished" : "Open a thread about the selected text");
+  // The selected passage is already bookmarked: the button lets go of the bookmark instead.
+  const bookmarked = $derived(Boolean(selected) && Boolean(findBookmark($threadView.bookmarks, {
+    sessionKey: $threadView.sessionKey, anchorEntryId: selected.entry.dataset?.entryId ?? null, quote: selected.quote,
+  })));
+  const bookmarkLabel = $derived(bookmarked ? "Remove the bookmark" : "Bookmark the selected text");
   const visible = $derived(Boolean(selected) && Boolean(forkMode) && !$threadDraft);
 
   // A press on the toolbar may collapse the selection before the click lands
@@ -124,6 +129,16 @@
     measurement.schedule();
   }
 
+  // A bookmark is only a note on a saved reply: unlike a question it needs no idle agent.
+  function bookmark() {
+    if (!selected) return;
+    const { entry, quote } = selected;
+    clearTextSelection(scroller);
+    selectBlock(null);
+    selected = null;
+    uiActions.invoke(THREAD_BOOKMARK_ACTION, { element: entry, quote });
+  }
+
   function ask(question) {
     if (!selected || blocked || $threadPending) return;
     const { entry, quote } = selected;
@@ -156,6 +171,9 @@
     {#each THREAD_QUESTIONS as question (question.id)}
       <button type="button" class="thread-question" disabled={blocked || $threadPending} onclick={() => ask(question.id)}>{question.label}</button>
     {/each}
+    <button type="button" class="thread-bookmark" class:bookmarked aria-pressed={bookmarked} aria-label={bookmarkLabel} title={bookmarkLabel} onclick={bookmark}>
+      <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M4 2.5h8v11.2L8 10.8l-4 2.9z" fill={bookmarked ? "currentColor" : "none"} stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" /></svg>
+    </button>
   </div>
 {/if}
 
@@ -201,13 +219,29 @@
     cursor: pointer;
   }
 
-  .thread-question:hover:not(:disabled), .thread-widen:hover { background: var(--accent-dim); }
-  .thread-widen:hover { color: var(--text); }
+  .thread-bookmark {
+    display: grid;
+    min-width: 30px;
+    min-height: 30px;
+    place-items: center;
+    margin-inline-start: 2px;
+    padding: 0;
+    border: 0;
+    border-inline-start: 1px solid var(--border);
+    border-radius: 0 8px 8px 0;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .thread-bookmark.bookmarked { color: var(--yellow); }
+  .thread-question:hover:not(:disabled), .thread-widen:hover, .thread-bookmark:hover { background: var(--accent-dim); }
+  .thread-widen:hover, .thread-bookmark:hover:not(.bookmarked) { color: var(--text); }
   .thread-question:disabled { color: var(--muted); cursor: not-allowed; }
-  .thread-question:focus-visible, .thread-widen:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .thread-question:focus-visible, .thread-widen:focus-visible, .thread-bookmark:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
   @media (max-width: 760px) {
     .thread-question { min-height: 38px; padding-inline: 13px; }
-    .thread-widen { min-width: 38px; min-height: 38px; }
+    .thread-widen, .thread-bookmark { min-width: 38px; min-height: 38px; }
   }
 </style>

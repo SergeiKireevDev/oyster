@@ -1,5 +1,5 @@
 <script>
-  import { layoutThreadTree } from "../../features/threads/threadModel.js";
+  import { bookmarkCountLabel, layoutThreadTree } from "../../features/threads/threadModel.js";
   import { scrollIntoViewWhen } from "../../lib/modalDomAdapters.js";
   import { getUiActionRegistry } from "../../runtime/uiActionContext.js";
   import { THREAD_NAVIGATE_ACTION } from "../../runtime/uiActionNames.js";
@@ -33,9 +33,10 @@
   })));
 
   function nodeMeta(node) {
-    if (node.kind === "root") return "Main conversation";
+    const bookmarks = bookmarkCountLabel(node.bookmarks);
+    if (node.kind === "root") return ["Main conversation", bookmarks].filter(Boolean).join(" · ");
     const size = node.messages ? `${node.messages} message${node.messages === 1 ? "" : "s"}` : "no reply yet";
-    return STATUS_LABELS[node.status] ? `${size} · ${STATUS_LABELS[node.status]}` : size;
+    return [size, bookmarks, STATUS_LABELS[node.status]].filter(Boolean).join(" · ");
   }
 
   function nodeTitle(node) {

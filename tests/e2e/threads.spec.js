@@ -199,6 +199,47 @@ test("a question about selected text opens a thread that lives inside its sessio
   await expect(page.locator(".thread-pill")).toContainText("1 thread");
 });
 
+test("the bookmark button keeps a selected passage, and its session and tree count it", async ({ page }) => {
+  await login(page);
+  await sendPrompt(page, "Reply with exactly the word Supercalifragilistic");
+  const toolbar = page.getByRole("toolbar", { name: "Ask about the selected text" });
+  const tinted = () => page.evaluate(() => [...(CSS.highlights.get("thread-bookmark") ?? [])].map((range) => range.toString()));
+
+  // The bookmark sits with the questions; it marks the passage in place and lists it under the reply.
+  await selectReplyText(page, "Supercalifragilistic");
+  await toolbar.getByRole("button", { name: "Bookmark the selected text" }).click();
+  const pill = page.locator(".thread-pill");
+  await expect(pill).toHaveText("1 bookmark");
+  await expect.poll(tinted).toEqual(["Supercalifragilistic"]);
+  expect(await threadSessions()).toHaveLength(0);
+  await pill.click();
+  await expect(page.locator(".bookmark-row .thread-row-quote")).toHaveText("“Supercalifragilistic”");
+
+  // The session list counts the bookmarks of a session.
+  expect((await api("GET", "/sessions?all=1")).json.sessions.map((session) => session.bookmarks)).toEqual([1]);
+  await expect(page.locator("#sessions .session-sidebar-meta")).toContainText("1 bookmark");
+
+  // A thread's own bookmarks count on its node of the tree, the session's on the root.
+  await selectReplyText(page, "Supercalifragilistic");
+  await ask(page, "Why?");
+  await expectThreadAnswered(page, "Why? Explain the reasoning");
+  await selectReplyText(page, "Supercalifragilistic");
+  await toolbar.getByRole("button", { name: "Bookmark the selected text" }).click();
+  await expect(page.locator(".thread-pill")).toHaveText("1 bookmark");
+  await page.locator("#threadTreeBtn").click();
+  await expect(page.locator(".thread-node.root .thread-node-meta")).toHaveText("Main conversation · 1 bookmark");
+  await expect(page.locator(".thread-node.thread .thread-node-meta")).toContainText("1 bookmark");
+  expect((await api("GET", "/sessions?all=1")).json.sessions.filter((session) => !session.thread).map((session) => session.bookmarks)).toEqual([2]);
+  await page.getByRole("button", { name: "Close thread tree" }).click();
+  await expect(page.locator("#sessions .session-sidebar-meta")).toContainText("2 bookmarks");
+
+  // Selecting a bookmarked passage offers to let go of it.
+  await selectReplyText(page, "Supercalifragilistic");
+  await toolbar.getByRole("button", { name: "Remove the bookmark" }).click();
+  await expect(page.locator(".thread-pill")).toHaveCount(0);
+  await expect.poll(tinted).toEqual([]);
+});
+
 test("Other… drafts a thread that is created on send, and deleting a thread removes what hangs from it", async ({ page }) => {
   await login(page);
   await sendPrompt(page, "Reply with exactly the word Supercalifragilistic");

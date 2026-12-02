@@ -9,7 +9,7 @@
  * not an element, so clicks on the reply are tested against the marked ranges.
  */
 
-const HIGHLIGHT_NAME = "thread-quote";
+const THREAD_HIGHLIGHT = "thread-quote";
 const MIN_QUOTE_CHARS = 3;
 const REPLY_TEXT_SELECTOR = '[data-assistant-part="text"]';
 const TEXT_NODE_FILTER = 4; // NodeFilter.SHOW_TEXT
@@ -57,13 +57,15 @@ function replyTextNodes(reply) {
  * the passages in that reply which `quotes` were taken from, and removes its
  * marks again when the list goes away. A mouse click on a marked passage calls
  * `onOpen` with the position of its quote in `quotes`; `titles` holds the
- * tooltip shown over each.
+ * tooltip shown over each. `name` picks the highlight the marks are painted
+ * with (see `::highlight()` in style.css), the thread tint by default.
  */
 export function highlightThreadQuotes(node, options) {
   const view = node.ownerDocument.defaultView;
   const registry = view?.CSS?.highlights;
   if (!registry || typeof view.Highlight !== "function") return {};
   let current = options ?? {};
+  const name = current.name ?? THREAD_HIGHLIGHT;
   let marks = [];
   let linked = null;
   let frame = null;
@@ -92,7 +94,7 @@ export function highlightThreadQuotes(node, options) {
   }
 
   function clear() {
-    const highlight = registry.get(HIGHLIGHT_NAME);
+    const highlight = registry.get(name);
     for (const mark of marks) highlight?.delete(mark.range);
     marks = [];
     if (!linked) return;
@@ -109,10 +111,10 @@ export function highlightThreadQuotes(node, options) {
     const list = current.quotes;
     if (!reply || !list?.length) return;
     const textNodes = replyTextNodes(reply);
-    let highlight = registry.get(HIGHLIGHT_NAME);
+    let highlight = registry.get(name);
     if (!highlight) {
       highlight = new view.Highlight();
-      registry.set(HIGHLIGHT_NAME, highlight);
+      registry.set(name, highlight);
     }
     list.forEach((quote, index) => {
       const found = locateQuote(textNodes, quote);
@@ -123,7 +125,7 @@ export function highlightThreadQuotes(node, options) {
       highlight.add(range);
       marks.push({ range, index });
     });
-    if (!marks.length) return;
+    if (!marks.length || (!current.onOpen && !current.titles)) return;
     linked = reply;
     linked.addEventListener("click", follow);
     linked.addEventListener("mousemove", point);

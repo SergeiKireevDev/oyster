@@ -20,6 +20,7 @@
   import { partitionSessionFamilies, prepareSessionFamilies } from "../features/sessions/sessionPickerViewModel.js";
   import { runnerSessionIdentity, sessionIdentity } from "../lib/sessionIdentity.js";
   import { formatRelativeTime } from "../lib/relativeTime.js";
+  import { bookmarkCountLabel } from "../features/threads/threadModel.js";
   import { abbreviateHomePath } from "../lib/pathDisplay.js";
   import { incrementalCollectionPage, nextCollectionPageCount } from "../lib/incrementalCollection.js";
   import { isHubRuntime } from "../runtime/workspaceScope.js";
@@ -140,7 +141,7 @@
     ? `clarification needed${runner.attentionUnread ? " · not opened" : ""}`
     : `work completed${runner.attentionUnread ? " · not opened" : ""}`;
   const sessionDotTitle = (alive, busy) => busy ? "agent working" : alive ? "process running (idle)" : "no running process";
-  const sessionDateMeta = (session) => `${hubMode && session.workspaceName ? `${session.workspaceName} · ` : ""}${formatRelativeTime(session.modifiedAt)} · ${session.messageCount} msgs`;
+  const sessionDateMeta = (session) => `${hubMode && session.workspaceName ? `${session.workspaceName} · ` : ""}${formatRelativeTime(session.modifiedAt)} · ${session.messageCount} msgs${session.bookmarks > 0 ? ` · ${bookmarkCountLabel(session.bookmarks)}` : ""}`;
   const plural = (count, singular, pluralForm = `${singular}s`) => count === 1 ? singular : pluralForm;
 
   function searchResultName(group) {

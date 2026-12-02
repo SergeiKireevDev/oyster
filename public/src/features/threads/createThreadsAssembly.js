@@ -1,4 +1,6 @@
 import {
+  THREAD_BOOKMARK_ACTION,
+  THREAD_BOOKMARK_DELETE_ACTION,
   THREAD_DELETE_ACTION,
   THREAD_DRAFT_CANCEL_ACTION,
   THREAD_NAVIGATE_ACTION,
@@ -6,7 +8,7 @@ import {
   THREAD_START_ACTION,
   THREAD_TREE_OPEN_ACTION,
 } from "../../runtime/uiActionNames.js";
-import { quoteSnippet, threadSubtreeIds } from "./threadModel.js";
+import { findBookmark, quoteSnippet, threadSubtreeIds } from "./threadModel.js";
 
 const HISTORY_MARKER = "oysterThread";
 const JSON_HEADERS = Object.freeze({ "content-type": "application/json" });
@@ -141,6 +143,41 @@ export function createThreadsAssembly(deps) {
     return true;
   }
 
+  async function removeBookmark(bookmark) {
+    if (!bookmark?.id) return false;
+    try {
+      await readJson(await fetchImpl(`/bookmarks?id=${encodeURIComponent(bookmark.id)}`, { method: "DELETE" }), "bookmark failed");
+    } catch (error) {
+      toast(`could not remove the bookmark: ${error.message}`, "error");
+      return false;
+    }
+    toast("bookmark removed");
+    await refresh();
+    deps.bookmarksChanged?.();
+    return true;
+  }
+
+  /** The bookmark button was pressed on a selection inside the reply `element`: bookmark it, or let go of its bookmark. */
+  async function toggleBookmark({ element, quote }) {
+    const sessionKey = currentSessionKey();
+    if (!sessionKey) return toast("send a message first — this session is not saved yet", "warning");
+    let anchorEntryId = null;
+    try { anchorEntryId = await deps.resolveEntryId(element); } catch { /* reported below */ }
+    if (!anchorEntryId) return toast("this reply is not saved yet — try again in a moment", "warning");
+    const existing = findBookmark(deps.getFamily().bookmarks, { sessionKey, anchorEntryId, quote });
+    if (existing) return removeBookmark(existing);
+    try {
+      await readJson(await fetchImpl("/bookmarks", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ sessionKey, anchorEntryId, quote }) }), "bookmark failed");
+    } catch (error) {
+      toast(`bookmark failed: ${error.message}`, "error");
+      return false;
+    }
+    toast("bookmarked");
+    await refresh();
+    deps.bookmarksChanged?.();
+    return true;
+  }
+
   /** Composer hook: while a draft is open, the typed message becomes the thread's question. */
   function interceptSend(text) {
     const draft = deps.getDraft();
@@ -208,6 +245,8 @@ export function createThreadsAssembly(deps) {
       return navigate(target, null);
     }),
     uiActions.register(THREAD_DELETE_ACTION, remove),
+    uiActions.register(THREAD_BOOKMARK_ACTION, toggleBookmark),
+    uiActions.register(THREAD_BOOKMARK_DELETE_ACTION, removeBookmark),
     uiActions.register(THREAD_TREE_OPEN_ACTION, openTree),
     uiActions.register(THREAD_DRAFT_CANCEL_ACTION, () => {
       const draft = deps.getDraft();

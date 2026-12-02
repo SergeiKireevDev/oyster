@@ -19,7 +19,7 @@
   import { workspaceChanges } from "../stores/workspaces.js";
   import { cloudBrowser } from "../features/cloud/cloudBrowser.js";
   import { groupSessionCwdsByHierarchy, groupSessionSearchByHierarchy, groupSessionsByCwd, partitionSessionGroupsByArchive, prepareSessionEntryFamilies } from "../features/sessions/sessionPickerViewModel.js";
-  import { threadFamilyActivity } from "../features/threads/threadModel.js";
+  import { bookmarkCountLabel, threadFamilyActivity } from "../features/threads/threadModel.js";
   import {
     SESSION_PICKER_ARCHIVE_ACTION,
     SESSION_PICKER_CHOOSE_ACTION,
@@ -601,6 +601,8 @@
     const relative = formatRelativeTime(modifiedAt, clock);
     if (relative) parts.push(`Last message ${relative}`);
     if (Number.isFinite(Number(messageCount))) parts.push(`${messageCount} msg${Number(messageCount) === 1 ? "" : "s"}`);
+    // Bookmarks of the session and of the threads under it.
+    if (session?.bookmarks > 0) parts.push(bookmarkCountLabel(session.bookmarks));
     return parts.join(" · ");
   }
 </script>

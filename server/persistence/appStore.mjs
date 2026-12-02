@@ -20,6 +20,15 @@ const THREAD_SELECT_SQL = `
   JOIN app_sessions p ON p.id = t.parent_owner_id
   JOIN app_sessions r ON r.id = t.root_owner_id`;
 
+// A bookmark belongs to the family of its session: the root of the thread it was made in, or the session itself.
+const BOOKMARK_ROOT_SQL = "COALESCE(t.root_owner_id, b.session_owner_id)";
+const BOOKMARK_SELECT_SQL = `
+  SELECT b.id, b.session_owner_id, b.anchor_entry_id, b.quote, b.created_at,
+    s.backend AS session_backend, s.session_id AS session_id, s.storage_path AS session_storage_path
+  FROM bookmarks b
+  JOIN app_sessions s ON s.id = b.session_owner_id
+  LEFT JOIN threads t ON t.session_owner_id = b.session_owner_id`;
+
 function updateAssignments(entries) {
   return entries.map(([column]) => `${column} = ?`).join(", ");
 }
@@ -195,6 +204,8 @@ export async function openAppStore({ databasePath, Database = openSqliteDatabase
           for (const column of THREAD_OWNER_COLUMNS) {
             await database.run(`UPDATE threads SET ${column} = ? WHERE ${column} = ?`, target.id, owner.id);
           }
+          // A passage bookmarked under both identities stays bookmarked once; the cascade removes the copy.
+          await database.run("UPDATE OR IGNORE bookmarks SET session_owner_id = ? WHERE session_owner_id = ?", target.id, owner.id);
           await database.run("DELETE FROM app_sessions WHERE id = ?", owner.id);
         } else {
           await database.run("UPDATE app_sessions SET backend = ?, session_id = ?, storage_path = ? WHERE id = ?",
@@ -537,6 +548,32 @@ export async function openAppStore({ databasePath, Database = openSqliteDatabase
         return rawRepositories.threads.find(id);
       },
       delete: async (id) => (await database.run("DELETE FROM threads WHERE id = ?", id)).changes,
+    }),
+    bookmarks: Object.freeze({
+      listForRoot: async (rootOwnerId) => (await database.all(`${BOOKMARK_SELECT_SQL} WHERE ${BOOKMARK_ROOT_SQL} = ? ORDER BY b.created_at, b.id`, rootOwnerId)).map((row) => ({ ...row })),
+      /** How many bookmarks each family holds, keyed by the identity of its root session. */
+      countByRoot: async () => (await database.all(`
+        SELECT r.backend AS root_backend, r.session_id AS root_session_id, r.storage_path AS root_storage_path, COUNT(*) AS bookmarks
+        FROM bookmarks b
+        LEFT JOIN threads t ON t.session_owner_id = b.session_owner_id
+        JOIN app_sessions r ON r.id = ${BOOKMARK_ROOT_SQL}
+        GROUP BY r.id
+      `)).map((row) => ({ ...row })),
+      find: async (id) => {
+        const row = await database.get(`${BOOKMARK_SELECT_SQL} WHERE b.id = ?`, id);
+        return row ? { ...row } : null;
+      },
+      /** Bookmarking the same passage of the same reply twice keeps the first bookmark. */
+      create: async ({ id, sessionOwnerId, anchorEntryId, quote, createdAt }) => {
+        await database.run(
+          "INSERT INTO bookmarks(id, session_owner_id, anchor_entry_id, quote, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+          id, sessionOwnerId, anchorEntryId, quote, createdAt);
+        const row = await database.get(
+          `${BOOKMARK_SELECT_SQL} WHERE b.session_owner_id = ? AND b.anchor_entry_id = ? AND b.quote = ?`,
+          sessionOwnerId, anchorEntryId, quote);
+        return { ...row };
+      },
+      delete: async (id) => (await database.run("DELETE FROM bookmarks WHERE id = ?", id)).changes,
     }),
     runners: Object.freeze({
       list: async () => (await database.all("SELECT * FROM runners ORDER BY created_at, id")).map((row) => ({ ...row })),

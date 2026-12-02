@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { get } from "svelte/store";
 import { createThreadsAssembly } from "../public/src/features/threads/createThreadsAssembly.js";
 import {
-  layoutThreadTree, nextBlockSelection, normalizeQuote, quoteSnippet, readThreadSelection, runnerRootSessionKey,
+  bookmarkCountLabel, bookmarksByAnchor, findBookmark, layoutThreadTree, nextBlockSelection, normalizeQuote, quoteSnippet, readThreadSelection, runnerRootSessionKey,
   sentenceAt, splitSentences, threadFamilyActivity, threadPath, threadsByAnchor, threadSubtreeIds, THREAD_QUESTIONS,
 } from "../public/src/features/threads/threadModel.js";
 import { highlightThreadQuotes, locateQuote } from "../public/src/lib/threadQuoteHighlights.js";
@@ -13,7 +13,7 @@ import { createPostSendTranscriptSyncController } from "../public/src/lib/postSe
 import { createTranscriptSyncScheduler, threadOwnMessages, TRANSCRIPT_SYNC_MAX_DEFERRALS } from "../public/src/runtime/transcriptRuntime.js";
 import { createUiActionRegistry } from "../public/src/runtime/uiActionRegistry.js";
 import {
-  THREAD_DELETE_ACTION, THREAD_DRAFT_CANCEL_ACTION, THREAD_NAVIGATE_ACTION, THREAD_OPEN_ACTION,
+  THREAD_BOOKMARK_ACTION, THREAD_BOOKMARK_DELETE_ACTION, THREAD_DELETE_ACTION, THREAD_DRAFT_CANCEL_ACTION, THREAD_NAVIGATE_ACTION, THREAD_OPEN_ACTION,
   THREAD_START_ACTION, THREAD_TREE_OPEN_ACTION,
 } from "../public/src/runtime/uiActionNames.js";
 import { updateAppSession } from "../public/src/stores/appSession.js";
@@ -425,6 +425,62 @@ test("opening, navigating and deleting threads from rows, breadcrumbs and the tr
   assert.match(confirmation[2], /1 nested thread will be deleted with it/);
   assert.deepEqual(log.findLast((entry) => entry[0] === "fetch").slice(0, 2), ["fetch", "DELETE /threads?id=a"]);
   assert.deepEqual(log.slice(-2), [["open", "key-root"], ["focus", "anchor-a"]]);
+});
+
+test("bookmarks group under the reply they quote and count per session of the family", () => {
+  const bookmarks = [
+    { id: "b1", sessionKey: "key-root", anchorEntryId: "reply-1", quote: "the plan" },
+    { id: "b2", sessionKey: "key-root", anchorEntryId: "reply-1", quote: "the cache" },
+    { id: "b3", sessionKey: "key-a", anchorEntryId: "reply-9", quote: "the plan" },
+  ];
+  const anchors = bookmarksByAnchor(bookmarks, "key-root");
+  assert.deepEqual([...anchors.keys()], ["reply-1"]);
+  assert.deepEqual(anchors.get("reply-1").map((bookmark) => bookmark.id), ["b1", "b2"]);
+  assert.equal(bookmarksByAnchor(bookmarks, null).size, 0);
+
+  assert.equal(findBookmark(bookmarks, { sessionKey: "key-root", anchorEntryId: "reply-1", quote: "the cache" }).id, "b2");
+  assert.equal(findBookmark(bookmarks, { sessionKey: "key-root", anchorEntryId: "reply-2", quote: "the cache" }), null);
+  // Until the reply's entry id is known, the quote alone identifies the bookmark.
+  assert.equal(findBookmark(bookmarks, { sessionKey: "key-a", quote: "the plan" }).id, "b3");
+  assert.equal(findBookmark(null, { sessionKey: "key-a", quote: "the plan" }), null);
+  assert.deepEqual([0, 1, 2].map(bookmarkCountLabel), ["", "1 bookmark", "2 bookmarks"]);
+
+  const layout = layoutThreadTree({ root: { sessionKey: "key-root", name: "Main" }, threads: family, bookmarks });
+  assert.deepEqual(layout.nodes.map((node) => [node.id, node.bookmarks]).sort(), [["a", 1], ["b", 0], ["c", 0], ["root", 2]]);
+});
+
+test("the bookmark button bookmarks a passage, lets go of an existing bookmark, and rows remove theirs", async () => {
+  const { uiActions, log, state } = assemblySetup();
+  const bookmark = { id: "b1", sessionKey: "key-root", anchorEntryId: "reply-1", quote: "the plan" };
+  state.responses.set("POST /bookmarks", [201, { bookmark }]);
+  state.responses.set("DELETE *", [200, { deleted: "b1" }]);
+  state.responses.set("GET /threads?key=key-root", [200, { rootSessionKey: "key-root", threads: [], bookmarks: [bookmark] }]);
+
+  assert.equal(await uiActions.invoke(THREAD_BOOKMARK_ACTION, { element: { entryId: "reply-1" }, quote: "the plan" }), true);
+  assert.deepEqual(log.filter(([kind]) => kind !== "pending"), [
+    ["fetch", "POST /bookmarks", { sessionKey: "key-root", anchorEntryId: "reply-1", quote: "the plan" }],
+    ["toast", "bookmarked", "info"],
+    ["fetch", "GET /threads?key=key-root", undefined],
+  ]);
+  assert.deepEqual(state.family.bookmarks, [bookmark]);
+
+  // The same passage again: the bookmark is removed, not doubled.
+  log.length = 0;
+  await uiActions.invoke(THREAD_BOOKMARK_ACTION, { element: { entryId: "reply-1" }, quote: "the plan" });
+  assert.deepEqual(log.slice(0, 2), [["fetch", "DELETE /bookmarks?id=b1", undefined], ["toast", "bookmark removed", "info"]]);
+  log.length = 0;
+  await uiActions.invoke(THREAD_BOOKMARK_DELETE_ACTION, bookmark);
+  assert.deepEqual(log[0], ["fetch", "DELETE /bookmarks?id=b1", undefined]);
+
+  // Nothing is sent for a reply that is not saved yet, and a refused bookmark is reported.
+  log.length = 0;
+  await uiActions.invoke(THREAD_BOOKMARK_ACTION, { element: {}, quote: "the plan" });
+  assert.deepEqual(log, [["toast", "this reply is not saved yet — try again in a moment", "warning"]]);
+  state.family = { ...state.family, bookmarks: [] };
+  state.responses.set("POST /bookmarks", [404, { error: "this session has no saved history to bookmark yet" }]);
+  log.length = 0;
+  assert.equal(await uiActions.invoke(THREAD_BOOKMARK_ACTION, { element: { entryId: "reply-1" }, quote: "the plan" }), false);
+  assert.deepEqual(log.at(-1), ["toast", "bookmark failed: this session has no saved history to bookmark yet", "error"]);
 });
 
 test("a declined or failed deletion changes nothing, and teardown detaches everything", async () => {
