@@ -232,7 +232,7 @@ export function createSessionRoutes({
     };
   }
 
-  async function decorate(session, byLegacyPath = new Map(), lineage = null) {
+  async function decorate(session, byLegacyPath = new Map(), lineage = null, bookmarks = null) {
     const sessionRef = referenceFor(session);
     let parentSessionKey = null;
     if (sqlite && session.parentSessionId) {
@@ -256,6 +256,8 @@ export function createSessionRoutes({
       sessionRef,
       sessionKey: state.sessionReferences.serialize(sessionRef),
       thread: (lineage ?? await threadLineage()).get(state.sessionReferences.serialize(sessionRef)) ?? null,
+      // In a listing, the bookmarks of the whole family: a session's row stands for its threads too.
+      ...(bookmarks ? { bookmarks: bookmarks.get(state.sessionReferences.serialize(sessionRef)) ?? 0 } : {}),
     };
   }
 
@@ -480,8 +482,9 @@ export function createSessionRoutes({
         const byLegacyPath = new Map(summaries.filter((session) => session.path).map((session) => [session.path, session]));
         const live = [...state.runners.values()];
         const lineage = await threadLineage();
+        const bookmarks = await threads?.bookmarkCounts?.() ?? null;
         const result = await Promise.all(summaries.map(async (summary) => {
-          const session = await decorate(summary, byLegacyPath, lineage);
+          const session = await decorate(summary, byLegacyPath, lineage, bookmarks);
           const runner = live.find((candidate) => candidate.sessionRef
             ? state.sessionReferences.equals(candidate.sessionRef, session.sessionRef)
             : candidate.sessionFile === session.path);

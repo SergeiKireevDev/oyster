@@ -34,6 +34,11 @@ test("thread routes list a family, create threads, and delete through the sessio
     sessionReference: () => reference("fork"),
     describe: () => ({ id: "t1", parentSessionKey: "key-root" }),
     forget: (ids) => calls.push(["forget", ...ids]),
+    async addBookmark(sessionRef, body) {
+      if (!body.quote) throw threadError(400, "quote must be a non-empty string");
+      return { id: "b1", sessionKey: `key-${sessionRef.id}`, anchorEntryId: body.anchorEntryId, quote: body.quote };
+    },
+    removeBookmark: async (id) => id === "b1",
   };
   const routes = createThreadRoutes({
     state: { sessionReferences: codec }, requestContext, threads,
@@ -66,6 +71,23 @@ test("thread routes list a family, create threads, and delete through the sessio
   await routes["DELETE /threads"]({}, missing, new URL("http://localhost/threads?id=nope"));
   assert.equal(missing.status, 404);
   assert.deepEqual(calls, [["create", "root", "the plan"], ["delete", "key-fork"], ["forget", "t1"]]);
+
+  // Bookmarks are created on a session and removed by id.
+  const bookmarked = response();
+  await routes["POST /bookmarks"]({ body: { sessionKey: "key-root", quote: "the plan", anchorEntryId: "a1" } }, bookmarked);
+  assert.deepEqual([bookmarked.status, bookmarked.body], [201, { bookmark: { id: "b1", sessionKey: "key-root", anchorEntryId: "a1", quote: "the plan" } }]);
+  const unquoted = response();
+  await routes["POST /bookmarks"]({ body: { sessionKey: "key-root", anchorEntryId: "a1" } }, unquoted);
+  assert.deepEqual([unquoted.status, unquoted.body], [400, { error: "quote must be a non-empty string" }]);
+  const nowhere = response();
+  await routes["POST /bookmarks"]({ body: { sessionKey: "nope", quote: "the plan", anchorEntryId: "a1" } }, nowhere);
+  assert.equal(nowhere.status, 400);
+  const unbookmarked = response();
+  await routes["DELETE /bookmarks"]({}, unbookmarked, new URL("http://localhost/bookmarks?id=b1"));
+  assert.deepEqual([unbookmarked.status, unbookmarked.body], [200, { deleted: "b1" }]);
+  const unknown = response();
+  await routes["DELETE /bookmarks"]({}, unknown, new URL("http://localhost/bookmarks?id=nope"));
+  assert.equal(unknown.status, 404);
 });
 
 test("a failed session deletion is reported and leaves the thread registered", async () => {
@@ -75,6 +97,7 @@ test("a failed session deletion is reported and leaves the thread registered", a
     threads: {
       tree: async () => ({}), create: async () => ({}), find: async () => ({ id: "t1" }),
       sessionReference: () => reference("fork"), describe: () => ({}), forget: (ids) => forgotten.push(...ids),
+      addBookmark: async () => ({}), removeBookmark: async () => false,
     },
     deleteSession: async () => ({ status: 409, data: { error: "sqlite session deletion is not supported by the configured pi" } }),
   });

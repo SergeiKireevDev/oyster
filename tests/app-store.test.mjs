@@ -16,9 +16,9 @@ test("app store creates its database directory and closes idempotently", async (
 
   assert.equal(store.path, resolve(databasePath));
   assert.equal(existsSync(databasePath), true);
-  assert.deepEqual(Object.keys(store.repositories), ["settings", "checkpoints", "sessions", "routines", "hublots", "pinnedWidgets", "webPush", "threads", "runners", "runnerEvents", "migrationLedger", "operations"]);
+  assert.deepEqual(Object.keys(store.repositories), ["settings", "checkpoints", "sessions", "routines", "hublots", "pinnedWidgets", "webPush", "threads", "bookmarks", "runners", "runnerEvents", "migrationLedger", "operations"]);
   assert.deepEqual(await store.hydrate(), { settings: [], hublots: [], incompleteOperations: [] });
-  assert.deepEqual(store.migrationStatus, { currentVersion: 20, appliedVersions: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] });
+  assert.deepEqual(store.migrationStatus, { currentVersion: 21, appliedVersions: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21] });
   assert.equal(Object.isFrozen(store.repositories), true);
   assert.equal(store.closed, false);
 

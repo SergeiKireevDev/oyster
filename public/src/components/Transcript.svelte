@@ -18,7 +18,7 @@
   import { interleaveTranscriptActivity } from "../lib/transcriptActivity.js";
   import { formatWorkDuration, latestTranscriptWorkPeriod } from "../lib/workDuration.js";
   import { subscribeStoreGroup } from "../lib/storeGroup.js";
-  import { threadsByAnchor } from "../features/threads/threadModel.js";
+  import { bookmarksByAnchor, threadsByAnchor } from "../features/threads/threadModel.js";
   import { threadAnchorKey, threadDraft, threadView } from "../stores/threads.js";
 
   const transcriptActivityLayout = derived(transcriptItems, (items, set) => {
@@ -51,6 +51,7 @@
   $: drafting = Boolean($threadDraft);
   $: threadHeaderIndex = threadHeaderPosition($transcriptItems, Boolean($threadView.current));
   $: threadAnchors = threadsByAnchor($threadView.threads, $threadView.sessionKey);
+  $: bookmarkAnchors = bookmarksByAnchor($threadView.bookmarks, $threadView.sessionKey);
   $: workPeriod = latestTranscriptWorkPeriod($transcriptItems, $appSession.workTimerResetAt);
   $: workDuration = workPeriod
     ? formatWorkDuration(($appSession.busy ? now : workPeriod.endedAt) - workPeriod.startedAt)
@@ -106,7 +107,7 @@
         displayBlocks={$transcriptActivityLayout.blocksById.get(item.id) ?? []}
         currentActivityKey={$appSession.busy ? $transcriptActivityLayout.currentActivityKey : null}
       />
-      {#if threadAnchors.has(item.entryId)}<ThreadMarkers threads={threadAnchors.get(item.entryId)} anchorKey={threadAnchorKey($threadView.sessionKey, item.entryId)} />{/if}
+      {#if threadAnchors.has(item.entryId) || bookmarkAnchors.has(item.entryId)}<ThreadMarkers threads={threadAnchors.get(item.entryId) ?? []} bookmarks={bookmarkAnchors.get(item.entryId) ?? []} anchorKey={threadAnchorKey($threadView.sessionKey, item.entryId)} />{/if}
     {/if}
   {/each}
   {#if threadHeaderIndex === $transcriptItems.length}<ThreadHeader />{/if}

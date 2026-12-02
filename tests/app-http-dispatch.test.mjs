@@ -34,6 +34,7 @@ function stableState() {
         runners: { list: () => [] },
         runnerEvents: { list: () => [] },
         threads: { list: () => [] },
+        bookmarks: { countByRoot: () => [] },
       },
       hydrate: () => ({ incompleteOperations: [] }),
       transaction(work) { return work(this.repositories); },

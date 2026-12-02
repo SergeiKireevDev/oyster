@@ -28,6 +28,7 @@ export const EMPTY_THREAD_FAMILY = Object.freeze({
   currentThreadId: null,
   root: null,
   threads: Object.freeze([]),
+  bookmarks: Object.freeze([]),
 });
 
 export function quoteSnippet(quote, maxChars = SNIPPET_MAX_CHARS) {
@@ -51,6 +52,32 @@ export function threadsByAnchor(threads, sessionKey) {
     groups.get(thread.anchorEntryId).push(thread);
   }
   return groups;
+}
+
+/** Bookmarks made in `sessionKey`, grouped by the reply they quote. */
+export function bookmarksByAnchor(bookmarks, sessionKey) {
+  const groups = new Map();
+  if (!sessionKey) return groups;
+  for (const bookmark of bookmarks ?? []) {
+    if (bookmark.sessionKey !== sessionKey || !bookmark.anchorEntryId) continue;
+    if (!groups.has(bookmark.anchorEntryId)) groups.set(bookmark.anchorEntryId, []);
+    groups.get(bookmark.anchorEntryId).push(bookmark);
+  }
+  return groups;
+}
+
+/**
+ * The bookmark of `quote` in `sessionKey`, if there is one. Until a reply's
+ * entry id is known (`anchorEntryId` null) the quote alone identifies it.
+ */
+export function findBookmark(bookmarks, { sessionKey, anchorEntryId = null, quote }) {
+  return (bookmarks ?? []).find((bookmark) => bookmark.sessionKey === sessionKey && bookmark.quote === quote
+    && (!anchorEntryId || bookmark.anchorEntryId === anchorEntryId)) ?? null;
+}
+
+/** "2 bookmarks", or an empty string when there are none. */
+export function bookmarkCountLabel(count) {
+  return count > 0 ? `${count} bookmark${count === 1 ? "" : "s"}` : "";
 }
 
 /** Ancestors of a thread from the outermost down to the thread itself. */
@@ -122,6 +149,9 @@ export function layoutThreadTree(family, { currentSessionKey = null } = {}) {
     childrenByParent.get(thread.parentSessionKey).push({ ...thread, kind: "thread" });
   }
 
+  const bookmarkCounts = new Map();
+  for (const bookmark of family.bookmarks ?? []) bookmarkCounts.set(bookmark.sessionKey, (bookmarkCounts.get(bookmark.sessionKey) ?? 0) + 1);
+
   const nodes = [];
   const edges = [];
   let nextColumn = 0;
@@ -141,6 +171,7 @@ export function layoutThreadTree(family, { currentSessionKey = null } = {}) {
       label: node.label,
       snippet: quoteSnippet(node.quote, 54),
       messages: node.messages ?? null,
+      bookmarks: bookmarkCounts.get(node.sessionKey) ?? 0,
       status: nodeStatus(node),
       current: node.sessionKey === currentSessionKey,
       x: column * (NODE_WIDTH + NODE_GAP_X),

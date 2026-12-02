@@ -1042,6 +1042,8 @@ const threadsAssembly = createThreadsAssembly({
   },
   focusComposer: () => input.focus(),
   restoreComposerText: (text) => composerOperations.insertText(text),
+  // The session list counts each session's bookmarks.
+  bookmarksChanged: () => { void sessionPickerRuntime.refreshSidebar(); },
   getFamily: () => get(threadFamily),
   setFamily: setThreadFamily,
   getDraft: () => get(threadDraft),

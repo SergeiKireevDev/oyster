@@ -458,6 +458,22 @@ export const APP_MIGRATIONS = Object.freeze([
       CREATE INDEX threads_root_idx ON threads(root_owner_id, created_at, id);
     `,
   }),
+  Object.freeze({
+    version: 21,
+    name: "bookmarks",
+    // A bookmark keeps a passage quoted from a reply of a session (or of a
+    // thread, which is a session too) without forking anything.
+    sql: `
+      CREATE TABLE bookmarks (
+        id TEXT PRIMARY KEY,
+        session_owner_id INTEGER NOT NULL REFERENCES app_sessions(id) ON DELETE CASCADE,
+        anchor_entry_id TEXT NOT NULL,
+        quote TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (session_owner_id, anchor_entry_id, quote)
+      ) WITHOUT ROWID;
+    `,
+  }),
 ]);
 
 function validateMigrations(migrations) {

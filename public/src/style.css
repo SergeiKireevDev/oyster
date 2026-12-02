@@ -540,6 +540,11 @@
     text-underline-offset: 3px;
   }
 
+  /* Bookmarked passages of a reply. */
+  ::highlight(thread-bookmark) {
+    background-color: color-mix(in srgb, var(--yellow) 26%, transparent);
+  }
+
   /* The block of a reply selected by a tap (see lib/threadBlockSelectionDom.js). */
   ::highlight(thread-block) {
     background-color: color-mix(in srgb, var(--accent) 34%, transparent);

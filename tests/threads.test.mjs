@@ -172,6 +172,42 @@ test("creating a thread forks the session at the quoted reply and asks the quest
   assert.equal(state.runners.size, 1);
 });
 
+test("bookmarks belong to the session they quote, list with its family, and count towards its root", sqliteContract, async (t) => {
+  const { appStore, threads, reference, createSession, sessionReferences } = await setup(t);
+  const [, anchorId] = await createSession("root", [user("deploy it"), assistant("I will invalidate the cache first")]);
+  await createSession("other", [user("hello"), assistant("hi there")]);
+  const rootKey = sessionReferences.serialize(reference("root"));
+
+  const first = await threads.addBookmark(reference("root"), { anchorEntryId: anchorId, quote: "  invalidate the cache " });
+  assert.deepEqual(first, { id: "id-1", sessionKey: rootKey, anchorEntryId: anchorId, quote: "invalidate the cache", createdAt: "2026-11-22T10:00:00.000Z" });
+  // The same passage of the same reply is bookmarked once.
+  assert.equal((await threads.addBookmark(reference("root"), { anchorEntryId: anchorId, quote: "invalidate the cache" })).id, first.id);
+
+  // A bookmark made inside a thread counts towards the thread's root session.
+  const created = await threads.create(reference("root"), { anchorEntryId: anchorId, quote: "the cache", question: "what" });
+  const threadRef = reference(created.thread.sessionId);
+  const inThread = await threads.addBookmark(threadRef, { anchorEntryId: "entry-in-thread", quote: "first" });
+  assert.equal(inThread.sessionKey, created.thread.sessionKey);
+  await threads.addBookmark(reference("other"), { anchorEntryId: "entry-other", quote: "hi" });
+
+  for (const sessionRef of [reference("root"), threadRef]) {
+    assert.deepEqual((await threads.tree(sessionRef)).bookmarks.map((bookmark) => [bookmark.sessionKey, bookmark.quote]), [[rootKey, "invalidate the cache"], [created.thread.sessionKey, "first"]]);
+  }
+  assert.deepEqual([...await threads.bookmarkCounts()].sort(), [[sessionReferences.serialize(reference("other")), 1], [rootKey, 2]].sort());
+
+  await assert.rejects(threads.addBookmark(reference("root"), { anchorEntryId: anchorId, quote: " " }), (error) => error.status === 400);
+  await assert.rejects(threads.addBookmark(reference("root"), { quote: "the cache" }), (error) => error.status === 400);
+  await assert.rejects(threads.addBookmark(reference("missing"), { anchorEntryId: "a", quote: "the cache" }), (error) => error.status === 404);
+
+  assert.equal(await threads.removeBookmark(first.id), true);
+  assert.equal(await threads.removeBookmark(first.id), false);
+  assert.deepEqual((await threads.tree(reference("root"))).bookmarks.map((bookmark) => bookmark.quote), ["first"]);
+  // Deleting a session takes its bookmarks with it.
+  const owner = await appStore.repositories.sessions.find({ backend: "sqlite", sessionId: created.thread.sessionId, storagePath: threadRef.storagePath });
+  await appStore.repositories.sessions.delete(owner.id);
+  assert.deepEqual([...await threads.bookmarkCounts()], [[sessionReferences.serialize(reference("other")), 1]]);
+});
+
 test("threads nest, list as one family, and are deleted children first", sqliteContract, async (t) => {
   const { catalog, threads, reference, createSession, state } = await setup(t);
   const [, anchorId] = await createSession("root", [user("plan"), assistant("step one, then step two")]);
