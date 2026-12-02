@@ -4,7 +4,7 @@ import { get } from "svelte/store";
 import { createThreadsAssembly } from "../public/src/features/threads/createThreadsAssembly.js";
 import {
   bookmarkCountLabel, bookmarksByAnchor, findBookmark, layoutThreadTree, nextBlockSelection, normalizeQuote, quoteSnippet, readThreadSelection, runnerRootSessionKey,
-  sentenceAt, splitSentences, threadFamilyActivity, threadPath, threadsByAnchor, threadSubtreeIds, THREAD_QUESTIONS,
+  sentenceAt, splitSentences, threadFamilyActivity, threadPath, threadsByAnchor, threadSubtreeIds, THREAD_QUESTIONS, unreadAnswers,
 } from "../public/src/features/threads/threadModel.js";
 import { highlightThreadQuotes, locateQuote } from "../public/src/lib/threadQuoteHighlights.js";
 import { createTranscriptActions } from "../public/src/lib/transcriptActions.js";
@@ -425,6 +425,21 @@ test("opening, navigating and deleting threads from rows, breadcrumbs and the tr
   assert.match(confirmation[2], /1 nested thread will be deleted with it/);
   assert.deepEqual(log.findLast((entry) => entry[0] === "fetch").slice(0, 2), ["fetch", "DELETE /threads?id=a"]);
   assert.deepEqual(log.slice(-2), [["open", "key-root"], ["focus", "anchor-a"]]);
+});
+
+test("unread answers list the sessions of a family with an unopened reply, the main conversation first", () => {
+  const threads = [
+    thread("a", "root", { attentionUnread: true }),
+    // Working again: its next answer is not in yet.
+    thread("b", "root", { attentionUnread: true, alive: true, busy: true }),
+    thread("c", "a"),
+  ];
+  assert.deepEqual(unreadAnswers({ root: { sessionKey: "key-root", name: "Main", attentionUnread: true }, threads }), [
+    { id: "root", kind: "root", sessionKey: "key-root", label: "Main", snippet: "" },
+    { id: "a", kind: "thread", sessionKey: "key-a", label: "a?", snippet: "quote of a" },
+  ]);
+  assert.deepEqual(unreadAnswers({ root: { sessionKey: "key-root" }, threads: [thread("c", "root")] }), []);
+  assert.deepEqual(unreadAnswers(null), []);
 });
 
 test("bookmarks group under the reply they quote and count per session of the family", () => {
