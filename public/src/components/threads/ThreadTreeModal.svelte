@@ -1,5 +1,5 @@
 <script>
-  import { bookmarkCountLabel, layoutThreadTree, unreadAnswers } from "../../features/threads/threadModel.js";
+  import { bookmarkCountLabel, layoutThreadTree, THREAD_BOOKMARK_ROW_GAP, THREAD_BOOKMARK_ROW_HEIGHT, unreadAnswers } from "../../features/threads/threadModel.js";
   import { scrollIntoViewWhen } from "../../lib/modalDomAdapters.js";
   import { getUiActionRegistry } from "../../runtime/uiActionContext.js";
   import { THREAD_NAVIGATE_ACTION } from "../../runtime/uiActionNames.js";
@@ -9,7 +9,8 @@
   /**
    * The family of the open session drawn as a tree: the root session on top,
    * one node per thread beneath the session it was opened from. Selecting a
-   * node opens that session. The canvas scrolls natively (so touch panning
+   * node opens that session; the bookmarks made in a session hang below its
+   * node as rows, and selecting one opens the session at the bookmarked reply. The canvas scrolls natively (so touch panning
    * works) and scales with the zoom controls; the open session's node is
    * scrolled into view when the tree appears.
    *
@@ -50,6 +51,7 @@
   }
 
   const open = (node) => uiActions.invoke(THREAD_NAVIGATE_ACTION, { sessionKey: node.sessionKey });
+  const openBookmark = (node, bookmark) => uiActions.invoke(THREAD_NAVIGATE_ACTION, { sessionKey: node.sessionKey, entryId: bookmark.anchorEntryId });
   const zoomBy = (delta) => { zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round((zoom + delta) * 10) / 10)); };
   const zoomOut = () => zoomBy(-ZOOM_STEP);
   const zoomIn = () => zoomBy(ZOOM_STEP);
@@ -99,15 +101,19 @@
             </g>
           </svg>
           {#each nodes as node (node.id)}
+            <div
+              class="thread-node-block"
+              style:left={`${node.x + PADDING_PX}px`}
+              style:top={`${node.y + PADDING_PX}px`}
+              style:width={`${node.width}px`}
+              style:gap={`${THREAD_BOOKMARK_ROW_GAP}px`}
+            >
             <button
               type="button"
               class={`thread-node ${node.kind} status-${node.status}`}
               class:current={node.current}
               aria-current={node.current ? "page" : undefined}
               title={node.title}
-              style:left={`${node.x + PADDING_PX}px`}
-              style:top={`${node.y + PADDING_PX}px`}
-              style:width={`${node.width}px`}
               style:height={`${node.height}px`}
               use:scrollIntoViewWhen={node.current}
               onclick={() => open(node)}
@@ -119,6 +125,19 @@
               {#if node.snippet}<span class="thread-node-quote">“{node.snippet}”</span>{/if}
               <span class="thread-node-meta">{node.meta}</span>
             </button>
+            {#each node.bookmarkRows as bookmark (bookmark.id)}
+              <button
+                type="button"
+                class="thread-node-bookmark"
+                title={`Go to the bookmark: “${bookmark.quote}”`}
+                style:height={`${THREAD_BOOKMARK_ROW_HEIGHT}px`}
+                onclick={() => openBookmark(node, bookmark)}
+              >
+                <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 2.5h8v11.2L8 10.8l-4 2.9z" fill="currentColor" /></svg>
+                <span>{bookmark.snippet}</span>
+              </button>
+            {/each}
+            </div>
           {/each}
         </div>
         </div>
@@ -310,9 +329,37 @@
     stroke-width: 1.5;
   }
 
-  .thread-node {
+  .thread-node-block {
     position: absolute;
     display: flex;
+    flex-direction: column;
+  }
+
+  .thread-node-bookmark {
+    display: flex;
+    min-width: 0;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    padding: 0 9px;
+    border: 1px solid color-mix(in srgb, var(--yellow) 30%, var(--border));
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--yellow) 7%, var(--panel-2));
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 11.5px;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .thread-node-bookmark svg { flex: none; color: var(--yellow); }
+  .thread-node-bookmark span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .thread-node-bookmark:hover { border-color: var(--yellow); color: var(--text); }
+  .thread-node-bookmark:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .thread-node {
+    display: flex;
+    flex: none;
     flex-direction: column;
     justify-content: center;
     gap: 2px;

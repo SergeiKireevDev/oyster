@@ -19,6 +19,9 @@ const SNIPPET_MAX_CHARS = 72;
 const NODE_WIDTH = 208;
 // Tall enough for a node's three lines: label, quote and activity.
 const NODE_HEIGHT = 80;
+// One row per bookmark hangs below a node's box; a click jumps to the bookmarked reply.
+export const THREAD_BOOKMARK_ROW_HEIGHT = 28;
+export const THREAD_BOOKMARK_ROW_GAP = 4;
 const NODE_GAP_X = 20;
 const NODE_GAP_Y = 44;
 
@@ -161,20 +164,26 @@ export function layoutThreadTree(family, { currentSessionKey = null } = {}) {
     childrenByParent.get(thread.parentSessionKey).push({ ...thread, kind: "thread" });
   }
 
-  const bookmarkCounts = new Map();
-  for (const bookmark of family.bookmarks ?? []) bookmarkCounts.set(bookmark.sessionKey, (bookmarkCounts.get(bookmark.sessionKey) ?? 0) + 1);
+  const bookmarksBySession = new Map();
+  for (const bookmark of family.bookmarks ?? []) {
+    if (!bookmarksBySession.has(bookmark.sessionKey)) bookmarksBySession.set(bookmark.sessionKey, []);
+    bookmarksBySession.get(bookmark.sessionKey).push({ id: bookmark.id, anchorEntryId: bookmark.anchorEntryId, quote: bookmark.quote, snippet: quoteSnippet(bookmark.quote, 40) });
+  }
 
   const nodes = [];
   const edges = [];
   let nextColumn = 0;
-  let maxDepth = 0;
+  // A row of the tree is as tall as its tallest node, bookmark rows included.
+  const rowHeights = [];
   const visited = new Set();
   const place = (node, depth) => {
     visited.add(node.sessionKey);
-    maxDepth = Math.max(maxDepth, depth);
     const children = (childrenByParent.get(node.sessionKey) ?? []).filter((child) => !visited.has(child.sessionKey));
     const columns = children.map((child) => place(child, depth + 1));
     const column = columns.length ? (columns[0] + columns.at(-1)) / 2 : nextColumn++;
+    const bookmarkRows = bookmarksBySession.get(node.sessionKey) ?? [];
+    const blockHeight = NODE_HEIGHT + bookmarkRows.length * (THREAD_BOOKMARK_ROW_HEIGHT + THREAD_BOOKMARK_ROW_GAP);
+    rowHeights[depth] = Math.max(rowHeights[depth] ?? 0, blockHeight);
     const placed = {
       id: node.id,
       kind: node.kind,
@@ -183,19 +192,30 @@ export function layoutThreadTree(family, { currentSessionKey = null } = {}) {
       label: node.label,
       snippet: quoteSnippet(node.quote, 54),
       messages: node.messages ?? null,
-      bookmarks: bookmarkCounts.get(node.sessionKey) ?? 0,
+      bookmarks: bookmarkRows.length,
+      bookmarkRows,
+      depth,
       status: nodeStatus(node),
       current: node.sessionKey === currentSessionKey,
       x: column * (NODE_WIDTH + NODE_GAP_X),
-      y: depth * (NODE_HEIGHT + NODE_GAP_Y),
+      y: 0,
       width: NODE_WIDTH,
       height: NODE_HEIGHT,
+      // The box plus the bookmark rows below it.
+      blockHeight,
     };
     nodes.push(placed);
     for (const child of children) edges.push({ from: node.id, to: child.id });
     return column;
   };
   place(root, 0);
+  const rowTops = [];
+  let height = 0;
+  rowHeights.forEach((rowHeight, depth) => {
+    rowTops[depth] = height + (depth ? NODE_GAP_Y : 0);
+    height = rowTops[depth] + rowHeight;
+  });
+  for (const node of nodes) node.y = rowTops[node.depth];
 
   const byId = new Map(nodes.map((node) => [node.id, node]));
   return {
@@ -204,13 +224,13 @@ export function layoutThreadTree(family, { currentSessionKey = null } = {}) {
       const parent = byId.get(from);
       const child = byId.get(to);
       const startX = parent.x + parent.width / 2;
-      const startY = parent.y + parent.height;
+      const startY = parent.y + parent.blockHeight;
       const endX = child.x + child.width / 2;
       const middleY = (startY + child.y) / 2;
       return { id: `${from}:${to}`, path: `M${startX},${startY} C${startX},${middleY} ${endX},${middleY} ${endX},${child.y}` };
     }),
     width: Math.max(1, nextColumn) * (NODE_WIDTH + NODE_GAP_X) - NODE_GAP_X,
-    height: (maxDepth + 1) * (NODE_HEIGHT + NODE_GAP_Y) - NODE_GAP_Y,
+    height,
   };
 }
 
