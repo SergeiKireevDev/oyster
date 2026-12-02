@@ -175,6 +175,12 @@ test("a question about selected text opens a thread that lives inside its sessio
   // The tree shows the whole family and opens any node.
   await page.locator("#threadTreeBtn").click();
   const nodes = page.locator(".thread-node");
+  // The tree takes the whole window, and everything here has been read.
+  const dialog = await page.locator("#modal").boundingBox();
+  const viewport = page.viewportSize();
+  expect(dialog.width).toBeGreaterThan(viewport.width - 40);
+  expect(dialog.height).toBeGreaterThan(viewport.height - 40);
+  await expect(page.locator(".thread-unread")).toHaveCount(0);
   await expect(nodes).toHaveCount(3);
   await expect(page.locator(".thread-node.current .thread-node-label")).toHaveText("How?");
   await expect(page.locator(".thread-node.root .thread-node-label")).toHaveText("Supercalifragilistic");
@@ -238,6 +244,41 @@ test("the bookmark button keeps a selected passage, and its session and tree cou
   await toolbar.getByRole("button", { name: "Remove the bookmark" }).click();
   await expect(page.locator(".thread-pill")).toHaveCount(0);
   await expect.poll(tinted).toEqual([]);
+});
+
+test("the tree lists answers nobody has opened yet, and a row opens its thread", async ({ page }) => {
+  await login(page);
+  await sendPrompt(page, "Reply with exactly the word Supercalifragilistic");
+  await selectReplyText(page, "Supercalifragilistic");
+  await ask(page, "Why?");
+  await expectThreadAnswered(page, "Why? Explain the reasoning");
+  await page.goBack();
+  await expect(header(page)).toHaveCount(0);
+
+  // The thread answers a second question while the main conversation is open.
+  const threadRunner = (await api("GET", "/runners")).json.runners.find((candidate) => candidate.thread);
+  await api("POST", `/rpc?runner=${encodeURIComponent(threadRunner.id)}`, { type: "prompt", message: "Reply with exactly the word Later" });
+  await expect(page.locator(".thread-pill .thread-status.unread")).toBeVisible();
+
+  await page.locator("#threadTreeBtn").click();
+  const unread = page.getByRole("region", { name: "Unread answers 1" });
+  await expect(unread.locator(".thread-unread-row")).toHaveCount(1);
+  await expect(unread.locator(".thread-unread-label")).toHaveText("Why?");
+  await expect(unread.locator(".thread-unread-quote")).toHaveText("“Supercalifragilistic”");
+  // On a phone the tree fills the screen too, with the list above it.
+  await page.setViewportSize({ width: 390, height: 760 });
+  const dialog = await page.locator("#modal").boundingBox();
+  expect(dialog.width).toBeGreaterThan(390 - 20);
+  expect(dialog.height).toBeGreaterThan(760 - 20);
+
+  // Opening the answer reads it.
+  await unread.locator(".thread-unread-row").click();
+  await expect(crumbs(page)).toHaveText(["Supercalifragilistic", "Why?"]);
+  await expect(page.locator('#messages [data-role="user"]')).toHaveCount(2);
+  await expect(page.locator('#messages [data-role="user"]').last()).toContainText("Reply with exactly the word Later");
+  await page.locator("#threadTreeBtn").click();
+  await expect(page.locator(".thread-node")).toHaveCount(2);
+  await expect(page.locator(".thread-unread")).toHaveCount(0);
 });
 
 test("Other… drafts a thread that is created on send, and deleting a thread removes what hangs from it", async ({ page }) => {

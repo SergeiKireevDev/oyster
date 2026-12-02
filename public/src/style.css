@@ -523,6 +523,21 @@
   }
   #modal .chip-link { text-decoration: none; }
   #modal.wide { max-width: 760px; }
+  /* The thread tree takes the whole screen it is given. */
+  #modal:has(.thread-tree) { width: 100%; max-width: none; height: 100%; max-height: none; }
+  #modal:has(.thread-tree) .m-body { display: flex; flex: 1; flex-direction: column; overflow: hidden; }
+  @media (max-width: 760px) {
+    #overlay:has(.thread-tree) {
+      padding:
+        max(6px, env(safe-area-inset-top))
+        max(6px, env(safe-area-inset-right))
+        max(6px, env(safe-area-inset-bottom))
+        max(6px, env(safe-area-inset-left));
+    }
+    #modal:has(.thread-tree) { border-radius: 10px; }
+    #modal:has(.thread-tree) .m-title { padding: 12px 12px 6px; }
+    #modal:has(.thread-tree) .m-body { padding: 4px 8px 8px; }
+  }
 
   .msg-flash {
     outline: 2px solid var(--accent);

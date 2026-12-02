@@ -1,5 +1,5 @@
 <script>
-  import { bookmarkCountLabel, layoutThreadTree } from "../../features/threads/threadModel.js";
+  import { bookmarkCountLabel, layoutThreadTree, unreadAnswers } from "../../features/threads/threadModel.js";
   import { scrollIntoViewWhen } from "../../lib/modalDomAdapters.js";
   import { getUiActionRegistry } from "../../runtime/uiActionContext.js";
   import { THREAD_NAVIGATE_ACTION } from "../../runtime/uiActionNames.js";
@@ -12,6 +12,10 @@
    * node opens that session. The canvas scrolls natively (so touch panning
    * works) and scales with the zoom controls; the open session's node is
    * scrolled into view when the tree appears.
+   *
+   * The dialog takes the whole screen it is given (see `#modal:has(.thread-tree)`
+   * in style.css). Answers nobody has opened yet are listed beside the tree,
+   * or above it on a narrow screen; a row opens its session like a node does.
    */
   const ZOOM_STEP = 0.2;
   const ZOOM_MIN = 0.4;
@@ -25,6 +29,7 @@
   const layout = $derived(layoutThreadTree($threadView, { currentSessionKey: $threadView.sessionKey }));
   const canvasWidth = $derived(layout.width + PADDING_PX * 2);
   const canvasHeight = $derived(layout.height + PADDING_PX * 2);
+  const unread = $derived(unreadAnswers($threadView));
   const zoomLabel = $derived(`${Math.round(zoom * 100)}%`);
   const nodes = $derived(layout.nodes.map((node) => ({
     ...node,
@@ -66,8 +71,25 @@
   {#if nodes.length <= 1}
     <p class="thread-tree-empty">No threads yet. Select text in a reply and pick a question to open one.</p>
   {:else}
+    <div class="thread-tree-body">
+    {#if unread.length}
+      <section class="thread-unread" aria-labelledby="threadUnreadTitle">
+        <h3 id="threadUnreadTitle">Unread answers <span class="thread-unread-count">{unread.length}</span></h3>
+        <ul>
+          {#each unread as answer (answer.id)}
+            <li>
+              <button type="button" class="thread-unread-row" title={`Open: ${answer.label}`} onclick={() => open(answer)}>
+                <span class="thread-unread-label"><span class="thread-unread-dot" aria-hidden="true"></span>{answer.label}</span>
+                <span class="thread-unread-quote">{answer.kind === "root" ? "Main conversation" : `“${answer.snippet}”`}</span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
     <div class="thread-tree-viewport">
-      <div class="thread-tree-sizer" style:width={`${canvasWidth * zoom}px`} style:height={`${canvasHeight * zoom}px`}>
+      <div class="thread-tree-sizer">
+        <div class="thread-tree-scaled" style:width={`${canvasWidth * zoom}px`} style:height={`${canvasHeight * zoom}px`}>
         <div class="thread-tree-canvas" style:width={`${canvasWidth}px`} style:height={`${canvasHeight}px`} style:transform={`scale(${zoom})`}>
           <svg class="thread-tree-edges" width={canvasWidth} height={canvasHeight} aria-hidden="true">
             <g transform={`translate(${PADDING_PX} ${PADDING_PX})`}>
@@ -99,7 +121,9 @@
             </button>
           {/each}
         </div>
+        </div>
       </div>
+    </div>
     </div>
   {/if}
 </div>
@@ -108,8 +132,98 @@
   .thread-tree {
     display: flex;
     min-height: 0;
+    flex: 1;
     flex-direction: column;
     gap: 10px;
+  }
+
+  .thread-tree-body {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    gap: 10px;
+  }
+
+  .thread-unread {
+    display: flex;
+    width: 240px;
+    min-height: 0;
+    flex: none;
+    flex-direction: column;
+    gap: 6px;
+    order: 1;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+  }
+
+  .thread-unread h3 {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 650;
+  }
+
+  .thread-unread-count {
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--bg);
+    font-size: 10.5px;
+    line-height: 1.6;
+  }
+
+  .thread-unread ul {
+    display: flex;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    flex-direction: column;
+    gap: 2px;
+    overflow-y: auto;
+    list-style: none;
+    overscroll-behavior: contain;
+  }
+
+  .thread-unread-row {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    flex-direction: column;
+    gap: 1px;
+    padding: 6px 8px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .thread-unread-row:hover { border-color: var(--border); background: var(--surface-hover); }
+  .thread-unread-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  .thread-unread-label {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 650;
+  }
+
+  .thread-unread-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--accent); }
+
+  .thread-unread-quote {
+    overflow: hidden;
+    color: var(--text-secondary);
+    font-size: 11.5px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .thread-tree-bar {
@@ -161,7 +275,9 @@
   .thread-tree-zoom { min-width: 54px; font-variant-numeric: tabular-nums; }
 
   .thread-tree-viewport {
-    max-height: min(62vh, 640px);
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
     overflow: auto;
     border: 1px solid var(--border);
     border-radius: 12px;
@@ -169,8 +285,17 @@
     overscroll-behavior: contain;
   }
 
+  /* Centres a tree smaller than the viewport; a larger one scrolls from its start. */
+  .thread-tree-sizer {
+    display: flex;
+    width: max-content;
+    min-width: 100%;
+    min-height: 100%;
+    justify-content: center;
+  }
+
   /* Reserves the scaled size so native scrolling covers the whole zoomed tree. */
-  .thread-tree-sizer { min-width: 100%; }
+  .thread-tree-scaled { flex: none; }
 
   .thread-tree-canvas {
     position: relative;
@@ -240,7 +365,9 @@
   .thread-node-meta { color: var(--muted); font-size: 10.5px; }
 
   @media (max-width: 760px) {
-    .thread-tree-viewport { max-height: calc(100dvh - 190px); }
+    .thread-tree-body { flex-direction: column; }
+    .thread-unread { width: auto; max-height: 30%; order: 0; padding: 8px; }
+    .thread-unread-row { min-height: 40px; justify-content: center; }
     .thread-tree-controls button { min-width: 38px; height: 36px; }
     .thread-tree-close { width: 44px; height: 36px; font-size: 16px; }
   }

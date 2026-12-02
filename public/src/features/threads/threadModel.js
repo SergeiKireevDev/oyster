@@ -129,6 +129,18 @@ export function runnerRootSessionKey(runner) {
   return runner?.thread?.rootSessionKey ?? runner?.sessionKey ?? null;
 }
 
+/**
+ * The sessions of a family holding an answer nobody has opened yet, the main
+ * conversation first: what the tree lists next to the graph. A session that is
+ * working again is not listed until that answer arrives.
+ */
+export function unreadAnswers(family) {
+  const root = family?.root ? [{ ...family.root, id: "root", kind: "root", label: family.root.name || "Session", quote: "" }] : [];
+  return [...root, ...(family?.threads ?? []).map((thread) => ({ ...thread, kind: "thread" }))]
+    .filter((node) => nodeStatus(node) === "unread")
+    .map((node) => ({ id: node.id, kind: node.kind, sessionKey: node.sessionKey, label: node.label, snippet: quoteSnippet(node.quote, 54) }));
+}
+
 function nodeStatus(node) {
   if (node.alive && node.busy) return "busy";
   if (node.attentionUnread) return "unread";
