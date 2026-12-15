@@ -1,9 +1,7 @@
 <script>
   import { onDestroy } from "svelte";
   import FileArtifact from "./FileArtifact.svelte";
-  import ImageArtifact from "./ImageArtifact.svelte";
-  import SvgArtifact from "./SvgArtifact.svelte";
-  import VideoArtifact from "./VideoArtifact.svelte";
+  import PinnedMediaArtifact from "./PinnedMediaArtifact.svelte";
   import MarkdownArtifact from "./MarkdownArtifact.svelte";
   import MonitoringArtifact from "./MonitoringArtifact.svelte";
   import { closeModalState, modalState } from "../stores/modal.js";
@@ -122,12 +120,8 @@
     >
       {#if widget.availability !== "ready"}
         <p class="pinned-widget-unavailable" role="status">This artifact is no longer available.</p>
-      {:else if widget.kind === "image" && widget.mimeType === "image/svg+xml"}
-        <SvgArtifact src={source} alt={widget.label} />
-      {:else if widget.kind === "image"}
-        <ImageArtifact src={source} alt={widget.label} />
-      {:else if widget.kind === "video"}
-        <VideoArtifact src={source} label={widget.label} autoplay={true} />
+      {:else if ["image", "video", "audio"].includes(widget.kind)}
+        <PinnedMediaArtifact {widget} {source} />
       {:else if widget.kind === "markdown"}
         <MarkdownArtifact source={widget.content ?? ""} label={widget.label} resolveImageSource={resolveMarkdownImage} onExploreChange={setDiagramExplorerActive} />
       {:else if widget.kind === "monitoring"}

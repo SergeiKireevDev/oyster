@@ -1,5 +1,5 @@
 <script>
-  /** @typedef {"image" | "svg" | "video" | "html" | "pdf"} ArtifactKind */
+  /** @typedef {"image" | "svg" | "video" | "audio" | "html" | "pdf"} ArtifactKind */
   /** @typedef {"loading" | "ready" | "error"} ArtifactStatus */
 
   /** @type {Record<ArtifactKind, { empty: string; loading: string; error: string }>} */
@@ -18,6 +18,11 @@
       empty: "No video available.",
       loading: "Loading video…",
       error: "Video failed to load.",
+    },
+    audio: {
+      empty: "No audio available.",
+      loading: "Loading audio…",
+      error: "Audio failed to load.",
     },
     html: {
       empty: "No HTML preview available.",

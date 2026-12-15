@@ -236,6 +236,25 @@ test("pinned Markdown loads relative, absolute, and remote images privately", as
   await expect(reader.locator("img")).toHaveCount(3);
 });
 
+test("pinned audio opens in a native player without autoplay", async ({ page }) => {
+  await login(page);
+  const sessionId = await waitFor(() => currentSessionId(page), { timeout: 30000, label: "a session id" });
+  for (const extension of ["wav", "mp3", "flac"]) {
+    const name = `tone.${extension}`;
+    const path = `/workspace/${name}`;
+    dexec(`ffmpeg -v error -y -f lavfi -i sine=duration=2 ${path}`);
+    expect((await api("POST", "/pinned-widgets", { path, sessionId })).status).toBe(201);
+    await page.locator("#hublots .pinned-widget-tile", { hasText: name }).click();
+    const audio = page.locator(".pinned-widget-viewer audio");
+    await expect(audio).toHaveAttribute("aria-label", name);
+    await expect.poll(() => audio.evaluate((el) => el.duration)).toBeGreaterThan(1);
+    expect(await audio.evaluate((el) => el.controls && el.paused)).toBe(true);
+    await audio.evaluate((el) => el.play());
+    await expect.poll(() => audio.evaluate((el) => el.currentTime)).toBeGreaterThan(0);
+    await page.locator(".pinned-widget-viewer-actions .chip", { hasText: "Close" }).click();
+  }
+});
+
 test("a pinned image opens at full size and zooms about the pointer", async ({ page }) => {
   await login(page);
   const sessionId = await waitFor(() => currentSessionId(page), { timeout: 30000, label: "a session id" });
