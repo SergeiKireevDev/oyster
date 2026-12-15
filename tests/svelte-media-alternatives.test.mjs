@@ -14,7 +14,8 @@ test("content images and videos receive alternatives from their artifact labels"
   assert.match(video, /accessibleLabel = \$derived\(String\(label \|\| ""\)\.trim\(\) \|\| "Pinned video"\)/);
   assert.match(video, /<video[\s\S]*?aria-label=\{thumbnail \? undefined : accessibleLabel\}/);
 
-  const viewer = component("PinnedWidgetViewerModal.svelte");
+  const viewer = component("PinnedMediaArtifact.svelte");
+  assert.match(viewer, /<AudioArtifact src=\{source\} label=\{widget\.label\}/);
   assert.match(viewer, /<SvgArtifact src=\{source\} alt=\{widget\.label\}/);
   assert.match(viewer, /<ImageArtifact src=\{source\} alt=\{widget\.label\}/);
   assert.match(viewer, /<VideoArtifact src=\{source\} label=\{widget\.label\}/);

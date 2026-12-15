@@ -485,6 +485,33 @@ test("media route streams safe ranges by widget identity", async (t) => {
   assert.equal(denied.status, 415);
 });
 
+test("pinned audio files stream seekable original bytes with their playback MIME type", async (t) => {
+  const { root, routes } = await fixture(t);
+  for (const [file, mime] of [["clip.WAV", "audio/wav"], ["clip.mp3", "audio/mpeg"], ["clip.flac", "audio/flac"]]) {
+    const path = join(root, file);
+    writeFileSync(path, "abcdefghij");
+    const created = response();
+    await routes["POST /pinned-widgets"](request({ path, scope: "workspace" }), created);
+    assert.equal(created.status, 201);
+    const widget = created.body.widget;
+    assert.equal(widget.kind, "audio");
+    assert.equal(widget.availability, "ready");
+    assert.equal(widget.path, path);
+    assert.equal(widget.mimeType, mime);
+
+    const req = new PassThrough();
+    req.headers = { range: "bytes=4-7" };
+    const res = streamResponse();
+    const finished = new Promise((resolvePromise) => res.on("finish", resolvePromise));
+    await routes["GET /pinned-widget-media"](req, res, new URL(`http://localhost/pinned-widget-media?id=${widget.id}`));
+    await finished;
+    assert.equal(res.status, 206);
+    assert.equal(res.headers["content-type"], mime);
+    assert.equal(res.headers["content-range"], "bytes 4-7/10");
+    assert.equal(res.body().toString(), "efgh");
+  }
+});
+
 test("SVG artifacts stream only through the sandboxed native image viewer", async (t) => {
   const { root, routes } = await fixture(t);
   const path = join(root, "vector.svg");

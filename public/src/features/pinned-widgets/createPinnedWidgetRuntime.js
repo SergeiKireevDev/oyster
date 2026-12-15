@@ -65,7 +65,7 @@ export function createPinnedWidgetRuntime(deps) {
       } catch (error) { deps.toast(error.message, "error"); }
       return;
     }
-    if (["image", "video"].includes(widget.kind)) {
+    if (["image", "video", "audio"].includes(widget.kind)) {
       deps.openModal({ title: widget.label, wide: true, content: "pinnedWidgetViewer", context: { widget } });
       return;
     }

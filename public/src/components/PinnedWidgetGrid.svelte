@@ -282,6 +282,7 @@
   }
 
   function glyph(widget) {
+    if (widget.kind === "audio") return "♫";
     if (widget.kind === "markdown") return "M↓";
     if (String(widget.mimeType ?? "").startsWith("text/html")) return "HTML";
     if (widget.kind === "file") return "▤";

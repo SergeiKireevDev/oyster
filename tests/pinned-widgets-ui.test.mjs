@@ -210,10 +210,13 @@ test("Markdown raster images SVG vectors and video use native Svelte artifact di
   // Files that are not media are dispatched by FileArtifact: an HTML page, a PDF, or no preview.
   assert.match(viewer, /<FileArtifact kind=\{fileKind\}/);
   assert.match(component("FileArtifact.svelte"), /<HtmlArtifact src=\{htmlSource\}[\s\S]*<PdfArtifact src=\{mediaSource\}/);
-  assert.match(viewer, /<ImageArtifact/);
-  assert.match(viewer, /widget\.mimeType === "image\/svg\+xml"/);
-  assert.match(viewer, /<SvgArtifact/);
-  assert.match(viewer, /<VideoArtifact/);
+  assert.match(viewer, /<PinnedMediaArtifact/);
+  const media = component("PinnedMediaArtifact.svelte");
+  assert.match(media, /<ImageArtifact/);
+  assert.match(media, /widget\.mimeType === "image\/svg\+xml"/);
+  assert.match(media, /<SvgArtifact/);
+  assert.match(media, /<VideoArtifact/);
+  assert.match(media, /<AudioArtifact/);
   assert.match(viewer, /<MonitoringArtifact/);
   assert.match(markdown, /<SanitizedMarkdown/);
   assert.match(sanitizedMarkdown, /renderSanitizedMarkdown/);

@@ -13,7 +13,7 @@ const compareViewerOrder = (left, right) => (
 );
 
 export function isPinnedWidgetViewerArtifact(widget) {
-  return ["image", "video", "markdown", "monitoring"].includes(widget?.kind)
+  return ["image", "video", "audio", "markdown", "monitoring"].includes(widget?.kind)
     || String(widget?.mimeType ?? "").startsWith("text/html");
 }
 

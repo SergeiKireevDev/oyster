@@ -44,6 +44,9 @@ const IMAGE_MIME = new Map([
   [".gif", "image/gif"], [".webp", "image/webp"], [".avif", "image/avif"],
   [".svg", "image/svg+xml"],
 ]);
+const AUDIO_MIME = new Map([
+  [".wav", "audio/wav"], [".mp3", "audio/mpeg"], [".flac", "audio/flac"],
+]);
 const VIDEO_MIME = new Map([
   [".mp4", "video/mp4"], [".webm", "video/webm"], [".ogv", "video/ogg"],
   [".mov", "video/quicktime"], [".m4v", "video/x-m4v"],
@@ -56,7 +59,7 @@ const HTML_EXTENSIONS = new Set([".html", ".htm"]);
 const PDF_EXTENSION = ".pdf";
 const PDF_MIME = "application/pdf";
 const GENERIC_FILE_MIME = "application/octet-stream";
-const INLINE_KINDS = new Set(["image", "video"]);
+const INLINE_KINDS = new Set(["image", "video", "audio"]);
 const MONITOR_PREVIEW_LIMIT = MONITOR_PREVIEW_LIMIT_KIBIBYTES * BYTES_PER_KIBIBYTE;
 const MONITOR_CONTENT_LIMIT = MONITOR_CONTENT_LIMIT_MIBIBYTES * BYTES_PER_KIBIBYTE * BYTES_PER_KIBIBYTE;
 const MONITOR_PREVIEW_CHARACTERS = 20;
@@ -70,6 +73,7 @@ export function classifyPinnedPath(path, stat = statSync(path)) {
   if (stat.isDirectory()) return { kind: "directory", mimeType: null };
   const extension = extname(path).toLowerCase();
   if (IMAGE_MIME.has(extension)) return { kind: "image", mimeType: IMAGE_MIME.get(extension) };
+  if (AUDIO_MIME.has(extension)) return { kind: "audio", mimeType: AUDIO_MIME.get(extension) };
   if (VIDEO_MIME.has(extension)) return { kind: "video", mimeType: VIDEO_MIME.get(extension) };
   if (MARKDOWN_EXTENSIONS.has(extension)) return { kind: "markdown", mimeType: "text/markdown; charset=utf-8" };
   if (HTML_EXTENSIONS.has(extension)) return { kind: "file", mimeType: "text/html; charset=utf-8" };
@@ -177,7 +181,7 @@ export async function pinnedWidgetDto(state, row, { resolveSafePath, activeTunne
   const base = pinnedWidgetBase(row);
   if (row.kind === "live_interface") return liveInterfaceDto(state, row, base, activeTunnels);
   if (row.kind === "monitoring") return { ...base, ...monitoringState(row, resolveSafePath) };
-  if (["image", "video", "markdown", "file", "directory"].includes(row.kind)) return { ...base, ...pathState(row, resolveSafePath) };
+  if (["image", "video", "audio", "markdown", "file", "directory"].includes(row.kind)) return { ...base, ...pathState(row, resolveSafePath) };
   if (row.kind === "builtin") return { ...base, availability: "ready", builtin: row.target };
   return { ...base, availability: "ready", url: row.target };
 }

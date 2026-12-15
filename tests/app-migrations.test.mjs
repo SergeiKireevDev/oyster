@@ -32,7 +32,7 @@ test("numbered migrations apply once and report stable status", async (t) => {
   const second = await applyMigrations(database, { now });
 
   assert.equal(clockCalls, APP_MIGRATIONS.length);
-  assert.deepEqual(first, { currentVersion: 21, appliedVersions: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21] });
+  assert.deepEqual(first, { currentVersion: 22, appliedVersions: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22] });
   assert.deepEqual(second, first);
   assert.deepEqual(tableNames(database), ["app_sessions", "app_settings", "bookmarks", "checkpoints", "hublot_lifecycle_events", "hublot_processes", "hublots", "legacy_migration_ledger", "operations", "pinned_widget_groups", "pinned_widgets", "routine_log_lines", "routine_runs", "routines", "runner_events", "runners", "schema_migrations", "threads", "web_push_subscriptions", "web_push_vapid"]);
   assert.deepEqual(database.prepare("SELECT version, name, applied_at FROM schema_migrations").all().map((row) => ({ ...row })), [
@@ -57,6 +57,7 @@ test("numbered migrations apply once and report stable status", async (t) => {
     { version: 19, name: "runner_session_initialized", applied_at: "2026-07-16T00:00:00.000Z" },
     { version: 20, name: "threads", applied_at: "2026-07-16T00:00:00.000Z" },
     { version: 21, name: "bookmarks", applied_at: "2026-07-16T00:00:00.000Z" },
+    { version: 22, name: "audio_widgets", applied_at: "2026-07-16T00:00:00.000Z" },
   ]);
 });
 
@@ -90,6 +91,21 @@ test("SVG migration upgrades existing vector file widgets", async (t) => {
   assert.deepEqual({ ...database.prepare("SELECT kind, mime_type FROM pinned_widgets WHERE id = 'legacy-svg'").get() }, {
     kind: "image", mime_type: "image/svg+xml",
   });
+});
+
+test("existing audio pins are upgraded without re-pinning", async (t) => {
+  const database = databaseFixture(t);
+  await applyMigrations(database, { migrations: APP_MIGRATIONS.filter((migration) => migration.version < 22) });
+  const insert = database.prepare(`INSERT INTO pinned_widgets
+    (id, scope, kind, label, position, target, mime_type, created_at, updated_at)
+    VALUES (?, 'workspace', 'file', 'Recording', 9, ?, 'application/octet-stream', 'then', 'then')`);
+  for (const name of ["take.WAV", "take.mp3", "take.flac", ".mp3"]) insert.run(name, `/workspace/${name}`);
+  await applyMigrations(database);
+  const find = database.prepare("SELECT kind, mime_type, position FROM pinned_widgets WHERE id = ?");
+  for (const [name, mime] of [["take.WAV", "audio/wav"], ["take.mp3", "audio/mpeg"], ["take.flac", "audio/flac"]]) {
+    assert.deepEqual({ ...find.get(name) }, { kind: "audio", mime_type: mime, position: 9 });
+  }
+  assert.equal(find.get(".mp3").kind, "file");
 });
 
 test("a failed migration rolls back its schema and ledger row", async (t) => {
