@@ -28,8 +28,6 @@ const TIMELINE_HEADING_MAX_CHARS = 160;
 const TIMELINE_REPLY_HEIGHT = 26;
 export const TIMELINE_BOOKMARK_WIDTH = 150;
 export const TIMELINE_BOOKMARK_GAP = 6;
-// Threads cycle through this many lane colours; the root keeps its own.
-const TIMELINE_THREAD_TONES = 5;
 
 export const EMPTY_THREAD_FAMILY = Object.freeze({
   sessionKey: null,
@@ -156,6 +154,22 @@ function nodeStatus(node) {
   return node.alive ? "idle" : "dormant";
 }
 
+// A reply this recent is as hot as a dot gets; one this old is as cold.
+const HEAT_HOT_MS = 60_000;
+const HEAT_COLD_MS = 7 * 24 * 60 * 60_000;
+
+/**
+ * How recently a reply was written, from 1 (within the last minute) down to 0
+ * (a week ago or more), or null when its time is unknown. The scale is
+ * logarithmic, so the last hour takes about half of it: recent activity is
+ * told apart, and everything old looks alike.
+ */
+export function replyHeat(timestamp, now = Date.now()) {
+  if (!Number.isFinite(timestamp)) return null;
+  const age = Math.min(HEAT_COLD_MS, Math.max(HEAT_HOT_MS, now - timestamp));
+  return 1 - Math.log(age / HEAT_HOT_MS) / Math.log(HEAT_COLD_MS / HEAT_HOT_MS);
+}
+
 /**
  * The family as a timeline, drawn like a commit graph: every session is a
  * vertical lane, the root in the first column and each thread one column to
@@ -169,8 +183,15 @@ function nodeStatus(node) {
  * anchor is no longer in the transcript) still gets a dot, after the listed
  * ones, so a thread or bookmark is never dropped. Coordinates are the centres
  * of the heads and dots, in pixels.
+ *
+ * Everything carries a heat at `now` (see `replyHeat`; null when the time is
+ * unknown), so lines and dots can be coloured as one heatmap of recency: a
+ * dot has its reply's, a head the time its session started (a thread's
+ * creation, the main conversation's first reply), a lane is cut into segments
+ * that run from the heat of one mark to the heat of the next, and a branch
+ * has its thread's.
  */
-export function layoutThreadTimeline(family, { currentSessionKey = null } = {}) {
+export function layoutThreadTimeline(family, { currentSessionKey = null, now = Date.now() } = {}) {
   if (!family?.root) return { nodes: [], rows: [], lanes: [], edges: [], width: 0, height: 0 };
   const root = { ...family.root, id: "root", kind: "root", label: family.root.name || "Session", quote: "" };
   const childrenByParent = new Map();
@@ -198,25 +219,28 @@ export function layoutThreadTimeline(family, { currentSessionKey = null } = {}) 
     rows.push(row);
     return row;
   };
+  // A branch is only the turn out of the parent's lane; the lane itself is drawn down to it. Returns where it leaves.
   const branch = (from, child, depth) => {
     const head = place(child, depth + 1);
     const bend = Math.min(TIMELINE_LANE_WIDTH / 2, head.y - from.y);
     edges.push({
       id: `${from.nodeId}:${child.id}`,
-      tone: head.tone,
-      path: `M${from.x},${from.y} V${head.y - bend} Q${from.x},${head.y} ${from.x + bend},${head.y} H${head.x}`,
+      heat: head.heat,
+      path: `M${from.x},${head.y - bend} Q${from.x},${head.y} ${from.x + bend},${head.y} H${head.x}`,
     });
+    return head.y - bend;
   };
   const place = (node, depth) => {
     visited.add(node.sessionKey);
     const children = (childrenByParent.get(node.sessionKey) ?? []).filter((child) => !visited.has(child.sessionKey));
     for (const child of children) visited.add(child.sessionKey);
     const bookmarks = bookmarksBySession.get(node.sessionKey) ?? [];
-    const listed = Array.isArray(node.replies) ? node.replies : [];
+    const timeByEntry = new Map((Array.isArray(node.replies) ? node.replies : []).filter((reply) => reply?.entryId).map((reply) => [reply.entryId, reply.timestamp ?? null]));
     const anchors = [...children, ...bookmarks].map((item) => item.anchorEntryId).filter(Boolean);
-    const replyIds = [...new Set([...listed, ...anchors])];
+    const replyIds = [...new Set([...timeByEntry.keys(), ...anchors])];
     const x = depth * TIMELINE_LANE_WIDTH + TIMELINE_DOT_RADIUS;
-    const tone = node.kind === "root" ? 0 : 1 + (nodes.length - 1) % TIMELINE_THREAD_TONES;
+    const started = node.kind === "root" ? timeByEntry.values().next().value ?? null : Date.parse(node.createdAt ?? "");
+    const heat = replyHeat(started, now);
     const placed = {
       id: node.id,
       kind: node.kind,
@@ -230,19 +254,22 @@ export function layoutThreadTimeline(family, { currentSessionKey = null } = {}) 
       replies: replyIds.length,
       bookmarks: bookmarks.length,
       depth,
-      tone,
+      heat,
       status: nodeStatus(node),
       current: node.sessionKey === currentSessionKey,
     };
     nodes.push(placed);
-    const head = addRow({ id: `${node.id}:head`, type: "head", nodeId: node.id, sessionKey: node.sessionKey, tone, x, y: 0 }, TIMELINE_HEAD_HEIGHT, TIMELINE_HEAD_WIDTH);
+    const head = addRow({ id: `${node.id}:head`, type: "head", nodeId: node.id, sessionKey: node.sessionKey, heat, x, y: 0 }, TIMELINE_HEAD_HEIGHT, TIMELINE_HEAD_WIDTH);
     let last = head;
+    // How far down the lane must reach for its last branch to leave it.
+    let tail = 0;
+    const segment = (from, to) => lanes.push({ id: `${from.id}>${to.id}`, nodeId: node.id, current: placed.current, x, y1: from.y, y2: to.y, from: from.heat, to: to.heat });
     // A thread without a known reply to hang from leaves from the head of its parent.
-    for (const child of children.filter((candidate) => !candidate.anchorEntryId)) branch(head, child, depth);
+    for (const child of children.filter((candidate) => !candidate.anchorEntryId)) tail = Math.max(tail, branch(head, child, depth));
     replyIds.forEach((entryId, index) => {
       const marks = bookmarks.filter((bookmark) => bookmark.anchorEntryId === entryId);
       const branches = children.filter((child) => child.anchorEntryId === entryId);
-      last = addRow({
+      const row = addRow({
         id: `${node.id}:${entryId}`,
         type: "reply",
         nodeId: node.id,
@@ -252,13 +279,16 @@ export function layoutThreadTimeline(family, { currentSessionKey = null } = {}) 
         of: replyIds.length,
         threads: branches.length,
         bookmarks: marks,
-        tone,
+        timestamp: timeByEntry.get(entryId) ?? null,
+        heat: replyHeat(timeByEntry.get(entryId) ?? null, now),
         x,
         y: 0,
       }, TIMELINE_REPLY_HEIGHT, marks.length * (TIMELINE_BOOKMARK_WIDTH + TIMELINE_BOOKMARK_GAP));
-      for (const child of branches) branch(last, child, depth);
+      segment(last, row);
+      last = row;
+      for (const child of branches) tail = Math.max(tail, branch(row, child, depth));
     });
-    lanes.push({ id: node.id, tone, current: placed.current, x, y1: head.y, y2: last.y });
+    if (tail > last.y) lanes.push({ id: `${last.id}>`, nodeId: node.id, current: placed.current, x, y1: last.y, y2: tail, from: last.heat, to: last.heat });
     return head;
   };
   place(root, 0);

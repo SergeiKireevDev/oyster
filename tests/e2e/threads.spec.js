@@ -188,7 +188,10 @@ test("a question about selected text opens a thread that lives inside its sessio
   // A timeline: each session is a line with a dot per reply, and a thread's line starts right of the one it left.
   const dots = page.locator(".thread-reply-dot");
   await expect(dots).toHaveCount(3);
-  await expect(dots.first()).toHaveAttribute("title", "Go to reply 1 of 1 in the main conversation · 1 thread");
+  await expect(dots.first()).toHaveAttribute("title", /^Go to reply 1 of 1 in the main conversation · (just now|\dm ago) · 1 thread$/);
+  // The dots are a heatmap of recency: these replies were just written, so every dot is hot.
+  await expect(page.locator(".thread-reply-dot.hot")).toHaveCount(3);
+  await expect(page.locator(".thread-heat-legend")).toBeVisible();
   const lanes = await page.locator(".thread-head-mark").evaluateAll((marks) => marks.map((mark) => mark.getBoundingClientRect()).map((box) => [box.x, box.y]));
   expect(lanes[1][0]).toBeGreaterThan(lanes[0][0]);
   expect(lanes[2][0]).toBeGreaterThan(lanes[1][0]);
