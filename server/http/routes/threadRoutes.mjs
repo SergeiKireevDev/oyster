@@ -36,12 +36,13 @@ export function createThreadRoutes({ state, requestContext, threads, deleteSessi
 
   return {
     // The family a session belongs to: its root plus every thread under it.
+    // `replies=1` lists each session's replies as well, for the timeline.
     "GET /threads": async (_req, res, url) => {
       const reference = parseSessionKey(url.searchParams.get("key"));
       if (!reference) { json(res, HTTP_BAD_REQUEST, { error: INVALID_SESSION_ERROR }); return; }
       try {
         disableCaching(res);
-        json(res, HTTP_OK, await threads.tree(reference));
+        json(res, HTTP_OK, await threads.tree(reference, { replies: url.searchParams.get("replies") === "1" }));
       } catch (error) { fail(res, error, "list threads"); }
     },
 

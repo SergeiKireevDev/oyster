@@ -375,8 +375,27 @@ export function createThreadService({
     };
   }
 
-  /** The whole family `sessionRef` belongs to, shaped for the thread rows and the graph. */
-  async function tree(sessionRef) {
+  /**
+   * The entry ids of the replies a session wrote itself, oldest first: every
+   * assistant message that carries text. A thread's inherited history is left out.
+   */
+  async function sessionReplies(sessionRef, row = null) {
+    if (sessionRef.backend !== catalog.backend) return [];
+    let messages;
+    try {
+      const transcript = await catalog.messages(sessionRef.backend === "sqlite" ? sessionRef.id : sessionRef.storagePath);
+      messages = Array.isArray(transcript?.messages) ? transcript.messages : [];
+    } catch { return []; }
+    const own = row ? messages.slice(threadBoundaryIndex(messages, { forkEntryId: row.fork_entry_id, prompt: row.prompt, promptOrdinal: row.prompt_ordinal })) : messages;
+    return own.filter((message) => message?.role === "assistant" && message.entryId && messageText(message).trim()).map((message) => message.entryId);
+  }
+
+  /**
+   * The whole family `sessionRef` belongs to, shaped for the thread rows and the
+   * timeline. `replies` adds each session's own replies, which costs one
+   * transcript read per session: only the timeline asks for it.
+   */
+  async function tree(sessionRef, { replies = false } = {}) {
     const owner = await ownerFor(sessionRef);
     const own = owner ? await repository.findBySessionOwner(owner.id) : null;
     const rootRef = own ? reference(own, "root") : sessionRef;
@@ -391,6 +410,7 @@ export function createThreadService({
         name: summary?.name ?? null,
         modifiedAt: summary?.modifiedAt ?? row.created_at,
         messages: Math.max(0, (summary?.messageCount ?? 0) - row.inherited_messages),
+        ...(replies ? { replies: await sessionReplies(threadRef, row) } : {}),
         ...runnerStatus(threadRef),
       };
     }));
@@ -402,6 +422,7 @@ export function createThreadService({
         sessionId: rootRef.id,
         name: rootSummary?.name ?? rootSummary?.preview ?? null,
         modifiedAt: rootSummary?.modifiedAt ?? null,
+        ...(replies ? { replies: await sessionReplies(rootRef) } : {}),
         ...runnerStatus(rootRef),
       },
       threads,

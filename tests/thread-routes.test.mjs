@@ -22,9 +22,10 @@ const requestContext = {
 
 test("thread routes list a family, create threads, and delete through the session route", async () => {
   const calls = [];
+  const treeCalls = [];
   const row = { id: "t1", session_id: "fork" };
   const threads = {
-    tree: async (sessionRef) => ({ rootSessionKey: "key-root", currentThreadId: null, root: { sessionId: sessionRef.id }, threads: [] }),
+    tree: async (sessionRef, { replies = false } = {}) => (treeCalls.push([sessionRef.id, replies]), { rootSessionKey: "key-root", currentThreadId: null, root: { sessionId: sessionRef.id }, threads: [] }),
     async create(sessionRef, body) {
       if (body.question === "when") throw threadError(400, "question must be one of why, what, how, other");
       calls.push(["create", sessionRef.id, body.quote]);
@@ -49,6 +50,9 @@ test("thread routes list a family, create threads, and delete through the sessio
   await routes["GET /threads"]({}, listed, new URL("http://localhost/threads?key=key-root"));
   assert.equal(listed.status, 200);
   assert.equal(listed.body.root.sessionId, "root");
+  assert.deepEqual(treeCalls, [["root", false]]);
+  await routes["GET /threads"]({}, response(), new URL("http://localhost/threads?key=key-root&replies=1"));
+  assert.deepEqual(treeCalls.at(-1), ["root", true]);
 
   const invalid = response();
   await routes["GET /threads"]({}, invalid, new URL("http://localhost/threads?key=nope"));

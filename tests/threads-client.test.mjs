@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { get } from "svelte/store";
 import { createThreadsAssembly } from "../public/src/features/threads/createThreadsAssembly.js";
 import {
-  bookmarkCountLabel, bookmarksByAnchor, findBookmark, layoutThreadTree, nextBlockSelection, normalizeQuote, quoteSnippet, readThreadSelection, runnerRootSessionKey,
+  bookmarkCountLabel, bookmarksByAnchor, findBookmark, layoutThreadTimeline, nextBlockSelection, normalizeQuote, quoteSnippet, readThreadSelection, runnerRootSessionKey,
   sentenceAt, splitSentences, threadFamilyActivity, threadPath, threadsByAnchor, threadSubtreeIds, THREAD_QUESTIONS, unreadAnswers,
 } from "../public/src/features/threads/threadModel.js";
 import { highlightThreadQuotes, locateQuote } from "../public/src/lib/threadQuoteHighlights.js";
@@ -71,29 +71,46 @@ test("a session row is busy or unread when one of its threads is", () => {
   assert.equal(runnerRootSessionKey(null), null);
 });
 
-test("the tree layout centres parents over their children without overlap", () => {
-  const layout = layoutThreadTree({
-    root: { sessionKey: "key-root", name: "Main", alive: true, busy: false },
+test("the timeline gives every session a lane of reply dots and branches threads off the reply they quote", () => {
+  const layout = layoutThreadTimeline({
+    root: { sessionKey: "key-root", name: "Main", alive: true, busy: false, replies: ["r1", "anchor-a", "r3"] },
     threads: [
-      { ...family[0], alive: true, busy: true, messages: 4 },
-      { ...family[1], attentionUnread: true },
+      { ...family[0], alive: true, busy: true, messages: 4, replies: ["anchor-c", "a2"] },
+      { ...family[1], attentionUnread: true, replies: [] },
       family[2],
     ],
   }, { currentSessionKey: "key-c" });
   const byId = new Map(layout.nodes.map((node) => [node.id, node]));
-  assert.deepEqual([...byId.keys()].sort(), ["a", "b", "c", "root"]);
-  assert.deepEqual([byId.get("root").y, byId.get("a").y, byId.get("b").y, byId.get("c").y], [0, 124, 124, 248]);
-  // Leaves take consecutive columns; a parent is centred over its children.
-  assert.equal(byId.get("c").x, byId.get("a").x);
-  assert.ok(byId.get("b").x >= byId.get("a").x + byId.get("a").width);
-  assert.equal(byId.get("root").x, (byId.get("a").x + byId.get("b").x) / 2);
-  assert.deepEqual(layout.nodes.map((node) => [node.id, node.status]).sort(), [["a", "busy"], ["b", "unread"], ["c", "dormant"], ["root", "idle"]]);
+  assert.deepEqual(layout.nodes.map((node) => [node.id, node.status, node.depth, node.tone, node.replies]), [["root", "idle", 0, 0, 3], ["a", "busy", 1, 1, 2], ["c", "dormant", 2, 2, 0], ["b", "unread", 1, 3, 0]]);
   assert.deepEqual(layout.nodes.filter((node) => node.current).map((node) => node.id), ["c"]);
-  assert.deepEqual(layout.edges.map((edge) => edge.id).sort(), ["a:c", "root:a", "root:b"]);
-  assert.equal(layout.width, 2 * 208 + 20);
-  assert.equal(layout.height, 3 * 80 + 2 * 44);
-  assert.match(layout.edges[0].path, /^M[\d.]+,[\d.]+ C/);
-  assert.deepEqual(layoutThreadTree({ root: null, threads: [] }), { nodes: [], edges: [], width: 0, height: 0 });
+  assert.equal(byId.get("a").snippet, "quote of a");
+
+  // One head or dot per row: a thread's rows sit right below the reply it quotes, before its parent's next reply.
+  assert.deepEqual(layout.rows.map((row) => [row.id, row.x, row.y]), [
+    ["root:head", 9, 26], ["root:r1", 9, 65], ["root:anchor-a", 9, 91],
+    ["a:head", 39, 130], ["a:anchor-c", 39, 169],
+    ["c:head", 69, 208],
+    ["a:a2", 39, 247],
+    ["b:head", 39, 286],
+    ["root:r3", 9, 325],
+  ]);
+  const quoted = layout.rows.find((row) => row.id === "root:anchor-a");
+  assert.deepEqual([quoted.type, quoted.sessionKey, quoted.entryId, quoted.ordinal, quoted.of, quoted.threads], ["reply", "key-root", "anchor-a", 2, 3, 2]);
+  // A lane runs from its head to its last reply; a branch leaves the quoted reply's dot and bends into the thread's head.
+  assert.deepEqual(layout.lanes.map((lane) => [lane.id, lane.x, lane.y1, lane.y2, lane.current]), [["c", 69, 208, 208, true], ["a", 39, 130, 247, false], ["b", 39, 286, 286, false], ["root", 9, 26, 325, false]]);
+  assert.deepEqual(layout.edges.map((edge) => [edge.id, edge.tone, edge.path]), [
+    ["a:c", 2, "M39,169 V193 Q39,208 54,208 H69"],
+    ["root:a", 1, "M9,91 V115 Q9,130 24,130 H39"],
+    ["root:b", 3, "M9,91 V271 Q9,286 24,286 H39"],
+  ]);
+  assert.equal(layout.width, 69 + 18 + 248);
+  assert.equal(layout.height, 4 * 52 + 5 * 26);
+
+  // Without the replies, the quoted ones still get their dot; a thread with no known reply leaves from the head.
+  const bare = layoutThreadTimeline({ root: { sessionKey: "key-root" }, threads: [family[0], { ...family[1], anchorEntryId: null }] });
+  assert.deepEqual(bare.rows.map((row) => row.id), ["root:head", "b:head", "root:anchor-a", "a:head"]);
+  assert.equal(bare.nodes[0].label, "Session");
+  assert.deepEqual(layoutThreadTimeline({ root: null, threads: [] }), { nodes: [], rows: [], lanes: [], edges: [], width: 0, height: 0 });
 });
 
 test("a selection is a thread anchor only when it stays inside one reply", () => {
@@ -278,6 +295,7 @@ function assemblySetup(overrides = {}) {
     },
     focusComposer: () => log.push(["focusComposer"]),
     restoreComposerText: (text) => log.push(["restore", text]),
+    isTreeOpen: () => state.treeOpen === true,
     getFamily: () => state.family,
     setFamily: (next) => { state.family = next ? { currentThreadId: null, root: null, threads: [], rootSessionKey: null, ...next } : { sessionKey: null, rootSessionKey: null, currentThreadId: null, root: null, threads: [] }; },
     getDraft: () => state.draft,
@@ -377,6 +395,13 @@ test("the family is refreshed for the open session and stale responses are dropp
   assembly.operations.handleRunnersChanged([{ id: "r", thread: { id: "new", rootSessionKey: "key-root" } }]);
   assert.deepEqual(log[0].slice(0, 2), ["fetch", "GET /threads?key=key-root"]);
 
+  // While the timeline is open, the family is asked for each session's replies too.
+  state.treeOpen = true;
+  log.length = 0;
+  await assembly.operations.refresh();
+  assert.deepEqual(log[0].slice(0, 2), ["fetch", "GET /threads?key=key-root&replies=1"]);
+  state.treeOpen = false;
+
   // A session that was not saved when it was opened is looked up once its runner reports it.
   state.runner = { id: "r-late", sessionKey: "key-late" };
   log.length = 0;
@@ -460,19 +485,17 @@ test("bookmarks group under the reply they quote and count per session of the fa
   assert.equal(findBookmark(null, { sessionKey: "key-a", quote: "the plan" }), null);
   assert.deepEqual([0, 1, 2].map(bookmarkCountLabel), ["", "1 bookmark", "2 bookmarks"]);
 
-  // In the tree a node's bookmarks hang below its box as rows, and push the next row of nodes down.
-  const layout = layoutThreadTree({ root: { sessionKey: "key-root", name: "Main" }, threads: family, bookmarks });
-  const byId = new Map(layout.nodes.map((node) => [node.id, node]));
+  // In the timeline a bookmark sits beside the dot of the reply it quotes, listed or not.
+  const layout = layoutThreadTimeline({ root: { sessionKey: "key-root", name: "Main", replies: ["reply-0", "reply-1"] }, threads: family, bookmarks });
   assert.deepEqual(layout.nodes.map((node) => [node.id, node.bookmarks]).sort(), [["a", 1], ["b", 0], ["c", 0], ["root", 2]]);
-  assert.deepEqual(byId.get("root").bookmarkRows, [
+  const marked = layout.rows.filter((row) => row.bookmarks?.length);
+  assert.deepEqual(marked.map((row) => [row.id, row.bookmarks.length]), [["root:reply-1", 2], [`a:${bookmarks.find((bookmark) => bookmark.id === "b3").anchorEntryId}`, 1]]);
+  assert.deepEqual(marked[0].bookmarks, [
     { id: "b1", anchorEntryId: "reply-1", quote: "the plan", snippet: "the plan" },
     { id: "b2", anchorEntryId: "reply-1", quote: "the cache", snippet: "the cache" },
   ]);
-  assert.deepEqual([byId.get("root").height, byId.get("root").blockHeight, byId.get("a").blockHeight, byId.get("b").blockHeight], [80, 144, 112, 80]);
-  // Rows of nodes: 0, then below the root's two bookmarks, then below a's one.
-  assert.deepEqual([byId.get("root").y, byId.get("a").y, byId.get("b").y, byId.get("c").y], [0, 188, 188, 344]);
-  assert.equal(layout.height, 344 + 80);
-  assert.match(layout.edges.find((edge) => edge.id === "root:a").path, /^M[\d.]+,144 /);
+  // Two bookmarks side by side are wider than a head's label.
+  assert.equal(layout.width, Math.max(9 + 18 + 2 * 156, 69 + 18 + 248));
 });
 
 test("the bookmark button bookmarks a passage, lets go of an existing bookmark, and rows remove theirs", async () => {

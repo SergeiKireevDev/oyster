@@ -38,7 +38,10 @@ export function createThreadsAssembly(deps) {
     return data;
   }
 
-  /** Fetch the family of the open session; stale responses for a previous session are dropped. */
+  /**
+   * Fetch the family of the open session; stale responses for a previous session are dropped.
+   * While the timeline is open the family also lists each session's replies, which it draws as dots.
+   */
   async function refresh() {
     const sessionKey = currentSessionKey();
     const request = ++requestSequence;
@@ -47,7 +50,7 @@ export function createThreadsAssembly(deps) {
       return null;
     }
     try {
-      const family = await readJson(await fetchImpl(`/threads?key=${encodeURIComponent(sessionKey)}`), "threads failed");
+      const family = await readJson(await fetchImpl(`/threads?key=${encodeURIComponent(sessionKey)}${deps.isTreeOpen?.() ? "&replies=1" : ""}`), "threads failed");
       if (disposed || request !== requestSequence) return null;
       deps.setFamily({ sessionKey, ...family });
       return family;

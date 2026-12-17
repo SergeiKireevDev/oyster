@@ -68,7 +68,7 @@ test("Svelte-managed document and element integrations stay on the approved list
     // The selection toolbar follows the text selection; its placement is covered by the threads E2E test.
     "components/threads/ThreadSelectionToolbar.svelte:<svelte:document onselectionchange={measurement.schedule} onscrollcapture={measurement.schedule} onpointerdowncapture={pointerPressed} onpointerup={releasePress} onpointercancel={releasePress} onclick={tapped} />",
     "components/threads/ThreadSelectionToolbar.svelte:use:reportNode={toolbarMounted}",
-    "components/threads/ThreadTreeModal.svelte:use:scrollIntoViewWhen={node.current}",
+    "components/threads/ThreadTreeModal.svelte:use:scrollIntoViewWhen={head.node.current}",
     "components/transcript/AssistantMessage.svelte:<div class=\"assistant-entry\" class:empty={empty} data-role={role} bind:this={root} use:reportNode={onRoot}>",
     "components/transcript/UserMessage.svelte:<details class=\"block tool interface-message\" class:ckpt-frozen={restore !== null} data-role=\"user\" bind:this={root} use:reportNode={onRoot}>",
     "components/transcript/UserMessage.svelte:<div class=\"message-row user-message-row\" data-role=\"user\" bind:this={root} use:reportNode={onRoot}>",
