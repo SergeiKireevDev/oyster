@@ -185,6 +185,14 @@ test("a question about selected text opens a thread that lives inside its sessio
   expect(dialog.height).toBeGreaterThan(viewport.height - 40);
   await expect(page.locator(".thread-unread")).toHaveCount(0);
   await expect(nodes).toHaveCount(3);
+  // A timeline: each session is a line with a dot per reply, and a thread's line starts right of the one it left.
+  const dots = page.locator(".thread-reply-dot");
+  await expect(dots).toHaveCount(3);
+  await expect(dots.first()).toHaveAttribute("title", "Go to reply 1 of 1 in the main conversation · 1 thread");
+  const lanes = await page.locator(".thread-head-mark").evaluateAll((marks) => marks.map((mark) => mark.getBoundingClientRect()).map((box) => [box.x, box.y]));
+  expect(lanes[1][0]).toBeGreaterThan(lanes[0][0]);
+  expect(lanes[2][0]).toBeGreaterThan(lanes[1][0]);
+  expect(lanes[2][1]).toBeGreaterThan(lanes[1][1]);
   await expect(page.locator(".thread-node.current .thread-node-label")).toHaveText("How?");
   await expect(page.locator(".thread-node.root .thread-node-label")).toHaveText("Supercalifragilistic");
   await page.locator(".thread-node.root").click();
@@ -206,6 +214,13 @@ test("a question about selected text opens a thread that lives inside its sessio
   await crumbs(page).filter({ hasText: "Why?" }).click();
   await expect(crumbs(page)).toHaveText(["Supercalifragilistic", "Why?"]);
   await expect(page.locator(".thread-pill")).toContainText("1 thread");
+
+  // A dot opens its session at that reply.
+  await page.locator("#threadTreeBtn").click();
+  await page.locator(".thread-reply-dot").first().click();
+  await expect(page.locator("#overlay")).not.toHaveClass(/\bopen\b/);
+  await expect(header(page)).toHaveCount(0);
+  await expect(page.locator(".msg-flash")).toContainText("Supercalifragilistic");
 });
 
 test("the bookmark button keeps a selected passage, and its session and tree count it", async ({ page }) => {
@@ -236,11 +251,12 @@ test("the bookmark button keeps a selected passage, and its session and tree cou
   await toolbar.getByRole("button", { name: "Bookmark the selected text" }).click();
   await expect(page.locator(".thread-pill")).toHaveText("1 bookmark");
   await page.locator("#threadTreeBtn").click();
-  await expect(page.locator(".thread-node.root .thread-node-meta")).toHaveText("Main conversation · 1 bookmark");
+  await expect(page.locator(".thread-node.root .thread-node-meta")).toHaveText("Main conversation · 1 reply · 1 bookmark");
   await expect(page.locator(".thread-node.thread .thread-node-meta")).toContainText("1 bookmark");
   expect((await api("GET", "/sessions?all=1")).json.sessions.filter((session) => !session.thread).map((session) => session.bookmarks)).toEqual([2]);
-  // A bookmark hangs below its node as a row that jumps to the bookmarked reply.
-  const rootBookmark = page.locator(".thread-node-block", { has: page.locator(".thread-node.root") }).locator(".thread-node-bookmark");
+  // A bookmark sits beside the dot of its reply, and jumps to that reply.
+  const rootBookmark = page.locator(".thread-node-bookmark").first();
+  await expect(page.locator(".thread-reply-dot.bookmarked")).toHaveCount(2);
   await expect(page.locator(".thread-node-bookmark")).toHaveText(["Supercalifragilistic", "Supercalifragilistic"]);
   await expect(rootBookmark).toHaveAttribute("title", "Go to the bookmark: “Supercalifragilistic”");
   await rootBookmark.click();

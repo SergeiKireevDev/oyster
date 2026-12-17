@@ -33,7 +33,7 @@ import { setComposerAttachments, setComposerTextValue, setComposerVoiceState } f
 import { updateHeaderState } from "../stores/header.js";
 import { hublotManager, updateHublotManager } from "../stores/hublotManager.js";
 import { pinnedWidgetGroups, pinnedWidgets, pinnedWidgetsError, pinnedWidgetsLoading, setPinnedWidgetCollection } from "../stores/pinnedWidgets.js";
-import { closeModalState, openModal as openModalState, updateModal as updateModalState } from "../stores/modal.js";
+import { closeModalState, modalState, openModal as openModalState, updateModal as updateModalState } from "../stores/modal.js";
 import { routineCurrentSessionId, routineScopeAll, routines, routinesError, routinesLoading, routinesTotal } from "../stores/routines.js";
 import { resetRoutineManager, updateRoutineManager } from "../stores/routineManager.js";
 import { sessionPicker, updateSessionPicker } from "../stores/sessionPicker.js";
@@ -1045,6 +1045,7 @@ const threadsAssembly = createThreadsAssembly({
   bookmarksChanged: () => { void sessionPickerRuntime.refreshSidebar(); },
   getFamily: () => get(threadFamily),
   setFamily: setThreadFamily,
+  isTreeOpen: () => { const modal = get(modalState); return modal.open && modal.content === "threadTree"; },
   getDraft: () => get(threadDraft),
   setDraft: threadDraft.set,
   setPending: threadPending.set,

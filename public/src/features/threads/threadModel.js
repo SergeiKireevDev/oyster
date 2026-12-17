@@ -16,14 +16,18 @@ export const THREAD_QUESTIONS = Object.freeze([
 /** The server rejects longer quotes; a selection past this is trimmed with an ellipsis. */
 export const THREAD_QUOTE_MAX_CHARS = 4000;
 const SNIPPET_MAX_CHARS = 72;
-const NODE_WIDTH = 208;
-// Tall enough for a node's three lines: label, quote and activity.
-const NODE_HEIGHT = 80;
-// One row per bookmark hangs below a node's box; a click jumps to the bookmarked reply.
-export const THREAD_BOOKMARK_ROW_HEIGHT = 28;
-export const THREAD_BOOKMARK_ROW_GAP = 4;
-const NODE_GAP_X = 20;
-const NODE_GAP_Y = 44;
+// The timeline: one column per nesting level, one row per session head or reply.
+const TIMELINE_LANE_WIDTH = 30;
+const TIMELINE_DOT_RADIUS = 9;
+// From a dot's centre to what is drawn beside it.
+export const TIMELINE_CONTENT_OFFSET = 18;
+export const TIMELINE_HEAD_HEIGHT = 52;
+export const TIMELINE_HEAD_WIDTH = 248;
+const TIMELINE_REPLY_HEIGHT = 26;
+export const TIMELINE_BOOKMARK_WIDTH = 150;
+export const TIMELINE_BOOKMARK_GAP = 6;
+// Threads cycle through this many lane colours; the root keeps its own.
+const TIMELINE_THREAD_TONES = 5;
 
 export const EMPTY_THREAD_FAMILY = Object.freeze({
   sessionKey: null,
@@ -151,19 +155,27 @@ function nodeStatus(node) {
 }
 
 /**
- * Top-down tidy tree: leaves take consecutive columns and every parent sits
- * centred over its children, so edges never cross. Returns pixel boxes for an
- * SVG with the root on the first row.
+ * The family as a timeline, drawn like a commit graph: every session is a
+ * vertical lane, the root in the first column and each thread one column to
+ * the right of the session it was opened from. A lane starts with the
+ * session's head (its label) and continues with one dot per reply; a thread
+ * branches off right below the reply it quotes. Every row holds exactly one
+ * head or dot, so whatever is drawn to the right of it (a head's label, a
+ * reply's bookmarks) never meets another lane.
+ *
+ * A reply the family does not list (the replies were not fetched, or the
+ * anchor is no longer in the transcript) still gets a dot, after the listed
+ * ones, so a thread or bookmark is never dropped. Coordinates are the centres
+ * of the heads and dots, in pixels.
  */
-export function layoutThreadTree(family, { currentSessionKey = null } = {}) {
-  if (!family?.root) return { nodes: [], edges: [], width: 0, height: 0 };
+export function layoutThreadTimeline(family, { currentSessionKey = null } = {}) {
+  if (!family?.root) return { nodes: [], rows: [], lanes: [], edges: [], width: 0, height: 0 };
   const root = { ...family.root, id: "root", kind: "root", label: family.root.name || "Session", quote: "" };
   const childrenByParent = new Map();
   for (const thread of family.threads ?? []) {
     if (!childrenByParent.has(thread.parentSessionKey)) childrenByParent.set(thread.parentSessionKey, []);
     childrenByParent.get(thread.parentSessionKey).push({ ...thread, kind: "thread" });
   }
-
   const bookmarksBySession = new Map();
   for (const bookmark of family.bookmarks ?? []) {
     if (!bookmarksBySession.has(bookmark.sessionKey)) bookmarksBySession.set(bookmark.sessionKey, []);
@@ -171,19 +183,38 @@ export function layoutThreadTree(family, { currentSessionKey = null } = {}) {
   }
 
   const nodes = [];
+  const rows = [];
+  const lanes = [];
   const edges = [];
-  let nextColumn = 0;
-  // A row of the tree is as tall as its tallest node, bookmark rows included.
-  const rowHeights = [];
   const visited = new Set();
+  let height = 0;
+  let width = 0;
+  const addRow = (row, rowHeight, contentWidth) => {
+    row.y = height + rowHeight / 2;
+    height += rowHeight;
+    width = Math.max(width, row.x + (contentWidth ? TIMELINE_CONTENT_OFFSET + contentWidth : TIMELINE_DOT_RADIUS));
+    rows.push(row);
+    return row;
+  };
+  const branch = (from, child, depth) => {
+    const head = place(child, depth + 1);
+    const bend = Math.min(TIMELINE_LANE_WIDTH / 2, head.y - from.y);
+    edges.push({
+      id: `${from.nodeId}:${child.id}`,
+      tone: head.tone,
+      path: `M${from.x},${from.y} V${head.y - bend} Q${from.x},${head.y} ${from.x + bend},${head.y} H${head.x}`,
+    });
+  };
   const place = (node, depth) => {
     visited.add(node.sessionKey);
     const children = (childrenByParent.get(node.sessionKey) ?? []).filter((child) => !visited.has(child.sessionKey));
-    const columns = children.map((child) => place(child, depth + 1));
-    const column = columns.length ? (columns[0] + columns.at(-1)) / 2 : nextColumn++;
-    const bookmarkRows = bookmarksBySession.get(node.sessionKey) ?? [];
-    const blockHeight = NODE_HEIGHT + bookmarkRows.length * (THREAD_BOOKMARK_ROW_HEIGHT + THREAD_BOOKMARK_ROW_GAP);
-    rowHeights[depth] = Math.max(rowHeights[depth] ?? 0, blockHeight);
+    for (const child of children) visited.add(child.sessionKey);
+    const bookmarks = bookmarksBySession.get(node.sessionKey) ?? [];
+    const listed = Array.isArray(node.replies) ? node.replies : [];
+    const anchors = [...children, ...bookmarks].map((item) => item.anchorEntryId).filter(Boolean);
+    const replyIds = [...new Set([...listed, ...anchors])];
+    const x = depth * TIMELINE_LANE_WIDTH + TIMELINE_DOT_RADIUS;
+    const tone = node.kind === "root" ? 0 : 1 + (nodes.length - 1) % TIMELINE_THREAD_TONES;
     const placed = {
       id: node.id,
       kind: node.kind,
@@ -192,46 +223,42 @@ export function layoutThreadTree(family, { currentSessionKey = null } = {}) {
       label: node.label,
       snippet: quoteSnippet(node.quote, 54),
       messages: node.messages ?? null,
-      bookmarks: bookmarkRows.length,
-      bookmarkRows,
+      replies: replyIds.length,
+      bookmarks: bookmarks.length,
       depth,
+      tone,
       status: nodeStatus(node),
       current: node.sessionKey === currentSessionKey,
-      x: column * (NODE_WIDTH + NODE_GAP_X),
-      y: 0,
-      width: NODE_WIDTH,
-      height: NODE_HEIGHT,
-      // The box plus the bookmark rows below it.
-      blockHeight,
     };
     nodes.push(placed);
-    for (const child of children) edges.push({ from: node.id, to: child.id });
-    return column;
+    const head = addRow({ id: `${node.id}:head`, type: "head", nodeId: node.id, sessionKey: node.sessionKey, tone, x, y: 0 }, TIMELINE_HEAD_HEIGHT, TIMELINE_HEAD_WIDTH);
+    let last = head;
+    // A thread without a known reply to hang from leaves from the head of its parent.
+    for (const child of children.filter((candidate) => !candidate.anchorEntryId)) branch(head, child, depth);
+    replyIds.forEach((entryId, index) => {
+      const marks = bookmarks.filter((bookmark) => bookmark.anchorEntryId === entryId);
+      const branches = children.filter((child) => child.anchorEntryId === entryId);
+      last = addRow({
+        id: `${node.id}:${entryId}`,
+        type: "reply",
+        nodeId: node.id,
+        sessionKey: node.sessionKey,
+        entryId,
+        ordinal: index + 1,
+        of: replyIds.length,
+        threads: branches.length,
+        bookmarks: marks,
+        tone,
+        x,
+        y: 0,
+      }, TIMELINE_REPLY_HEIGHT, marks.length * (TIMELINE_BOOKMARK_WIDTH + TIMELINE_BOOKMARK_GAP));
+      for (const child of branches) branch(last, child, depth);
+    });
+    lanes.push({ id: node.id, tone, current: placed.current, x, y1: head.y, y2: last.y });
+    return head;
   };
   place(root, 0);
-  const rowTops = [];
-  let height = 0;
-  rowHeights.forEach((rowHeight, depth) => {
-    rowTops[depth] = height + (depth ? NODE_GAP_Y : 0);
-    height = rowTops[depth] + rowHeight;
-  });
-  for (const node of nodes) node.y = rowTops[node.depth];
-
-  const byId = new Map(nodes.map((node) => [node.id, node]));
-  return {
-    nodes,
-    edges: edges.map(({ from, to }) => {
-      const parent = byId.get(from);
-      const child = byId.get(to);
-      const startX = parent.x + parent.width / 2;
-      const startY = parent.y + parent.blockHeight;
-      const endX = child.x + child.width / 2;
-      const middleY = (startY + child.y) / 2;
-      return { id: `${from}:${to}`, path: `M${startX},${startY} C${startX},${middleY} ${endX},${middleY} ${endX},${child.y}` };
-    }),
-    width: Math.max(1, nextColumn) * (NODE_WIDTH + NODE_GAP_X) - NODE_GAP_X,
-    height,
-  };
+  return { nodes, rows, lanes, edges, width, height };
 }
 
 /**

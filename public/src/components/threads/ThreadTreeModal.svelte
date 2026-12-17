@@ -1,5 +1,7 @@
 <script>
-  import { bookmarkCountLabel, layoutThreadTree, THREAD_BOOKMARK_ROW_GAP, THREAD_BOOKMARK_ROW_HEIGHT, unreadAnswers } from "../../features/threads/threadModel.js";
+  import {
+    bookmarkCountLabel, layoutThreadTimeline, TIMELINE_BOOKMARK_GAP, TIMELINE_BOOKMARK_WIDTH, TIMELINE_CONTENT_OFFSET, TIMELINE_HEAD_HEIGHT, TIMELINE_HEAD_WIDTH, unreadAnswers,
+  } from "../../features/threads/threadModel.js";
   import { scrollIntoViewWhen } from "../../lib/modalDomAdapters.js";
   import { getUiActionRegistry } from "../../runtime/uiActionContext.js";
   import { THREAD_NAVIGATE_ACTION } from "../../runtime/uiActionNames.js";
@@ -7,16 +9,18 @@
   import { threadView } from "../../stores/threads.js";
 
   /**
-   * The family of the open session drawn as a tree: the root session on top,
-   * one node per thread beneath the session it was opened from. Selecting a
-   * node opens that session; the bookmarks made in a session hang below its
-   * node as rows, and selecting one opens the session at the bookmarked reply. The canvas scrolls natively (so touch panning
-   * works) and scales with the zoom controls; the open session's node is
-   * scrolled into view when the tree appears.
+   * The family of the open session drawn as a timeline, the way a commit graph
+   * is: the main conversation runs straight down as a line with one dot per
+   * reply, and every thread branches off to the right at the reply it quotes,
+   * with a line and dots of its own. A dot opens its session at that reply; the
+   * bookmarks of a reply sit beside its dot and do the same. Each line starts
+   * with the session's label, which opens the session. The canvas scrolls
+   * natively (so touch panning works) and scales with the zoom controls; the
+   * open session's label is scrolled into view when the timeline appears.
    *
    * The dialog takes the whole screen it is given (see `#modal:has(.thread-tree)`
-   * in style.css). Answers nobody has opened yet are listed beside the tree,
-   * or above it on a narrow screen; a row opens its session like a node does.
+   * in style.css). Answers nobody has opened yet are listed beside the timeline,
+   * or above it on a narrow screen; a row opens its session like a label does.
    */
   const ZOOM_STEP = 0.2;
   const ZOOM_MIN = 0.4;
@@ -27,22 +31,20 @@
   const uiActions = getUiActionRegistry();
   let zoom = $state(1);
 
-  const layout = $derived(layoutThreadTree($threadView, { currentSessionKey: $threadView.sessionKey }));
+  const layout = $derived(layoutThreadTimeline($threadView, { currentSessionKey: $threadView.sessionKey }));
   const canvasWidth = $derived(layout.width + PADDING_PX * 2);
   const canvasHeight = $derived(layout.height + PADDING_PX * 2);
   const unread = $derived(unreadAnswers($threadView));
   const zoomLabel = $derived(`${Math.round(zoom * 100)}%`);
-  const nodes = $derived(layout.nodes.map((node) => ({
-    ...node,
-    title: nodeTitle(node),
-    meta: nodeMeta(node),
-  })));
+  const nodes = $derived(new Map(layout.nodes.map((node) => [node.id, { ...node, title: nodeTitle(node), meta: nodeMeta(node) }])));
+  const heads = $derived(layout.rows.filter((row) => row.type === "head").map((row) => ({ ...row, node: nodes.get(row.nodeId) })));
+  const replies = $derived(layout.rows.filter((row) => row.type === "reply").map((row) => ({ ...row, title: replyTitle(row, nodes.get(row.nodeId)) })));
 
   function nodeMeta(node) {
     const bookmarks = bookmarkCountLabel(node.bookmarks);
-    if (node.kind === "root") return ["Main conversation", bookmarks].filter(Boolean).join(" · ");
-    const size = node.messages ? `${node.messages} message${node.messages === 1 ? "" : "s"}` : "no reply yet";
-    return [size, bookmarks, STATUS_LABELS[node.status]].filter(Boolean).join(" · ");
+    const size = node.replies ? `${node.replies} repl${node.replies === 1 ? "y" : "ies"}` : "";
+    if (node.kind === "root") return ["Main conversation", size, bookmarks].filter(Boolean).join(" · ");
+    return [size || "no reply yet", bookmarks, STATUS_LABELS[node.status]].filter(Boolean).join(" · ");
   }
 
   function nodeTitle(node) {
@@ -50,8 +52,14 @@
     return node.kind === "root" ? `Main conversation: ${node.label}${place}` : `Thread: ${node.label} — “${node.snippet}”${place}`;
   }
 
+  function replyTitle(row, node) {
+    const where = node.kind === "root" ? "the main conversation" : `“${node.label}”`;
+    const threads = row.threads ? ` · ${row.threads} thread${row.threads === 1 ? "" : "s"}` : "";
+    return `Go to reply ${row.ordinal} of ${row.of} in ${where}${threads}`;
+  }
+
   const open = (node) => uiActions.invoke(THREAD_NAVIGATE_ACTION, { sessionKey: node.sessionKey });
-  const openBookmark = (node, bookmark) => uiActions.invoke(THREAD_NAVIGATE_ACTION, { sessionKey: node.sessionKey, entryId: bookmark.anchorEntryId });
+  const openReply = (row) => uiActions.invoke(THREAD_NAVIGATE_ACTION, { sessionKey: row.sessionKey, entryId: row.entryId });
   const zoomBy = (delta) => { zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round((zoom + delta) * 10) / 10)); };
   const zoomOut = () => zoomBy(-ZOOM_STEP);
   const zoomIn = () => zoomBy(ZOOM_STEP);
@@ -61,7 +69,7 @@
 <div class="thread-tree">
   <!-- Always reachable: on a phone the tree fills the screen, leaving no backdrop to tap and no Escape key. -->
   <div class="thread-tree-bar">
-    {#if nodes.length > 1}
+    {#if nodes.size > 1}
       <div class="thread-tree-controls" role="group" aria-label="Zoom">
         <button type="button" aria-label="Zoom out" disabled={zoom <= ZOOM_MIN} onclick={zoomOut}>−</button>
         <button type="button" class="thread-tree-zoom" title="Reset zoom" onclick={resetZoom}>{zoomLabel}</button>
@@ -70,7 +78,7 @@
     {/if}
     <button type="button" class="thread-tree-close" data-modal-cancel aria-label="Close thread tree" title="Close" onclick={closeModalState}>✕</button>
   </div>
-  {#if nodes.length <= 1}
+  {#if nodes.size <= 1}
     <p class="thread-tree-empty">No threads yet. Select text in a reply and pick a question to open one.</p>
   {:else}
     <div class="thread-tree-body">
@@ -95,49 +103,63 @@
         <div class="thread-tree-canvas" style:width={`${canvasWidth}px`} style:height={`${canvasHeight}px`} style:transform={`scale(${zoom})`}>
           <svg class="thread-tree-edges" width={canvasWidth} height={canvasHeight} aria-hidden="true">
             <g transform={`translate(${PADDING_PX} ${PADDING_PX})`}>
+              {#each layout.lanes as lane (lane.id)}
+                <line class={`tone-${lane.tone}`} class:current={lane.current} x1={lane.x} y1={lane.y1} x2={lane.x} y2={lane.y2} />
+              {/each}
               {#each layout.edges as edge (edge.id)}
-                <path d={edge.path} />
+                <path class={`tone-${edge.tone}`} d={edge.path} />
               {/each}
             </g>
           </svg>
-          {#each nodes as node (node.id)}
-            <div
-              class="thread-node-block"
-              style:left={`${node.x + PADDING_PX}px`}
-              style:top={`${node.y + PADDING_PX}px`}
-              style:width={`${node.width}px`}
-              style:gap={`${THREAD_BOOKMARK_ROW_GAP}px`}
-            >
+          {#each heads as head (head.id)}
+            <span class={`thread-head-mark tone-${head.tone}`} class:current={head.node.current} style:left={`${head.x + PADDING_PX}px`} style:top={`${head.y + PADDING_PX}px`} aria-hidden="true"></span>
             <button
               type="button"
-              class={`thread-node ${node.kind} status-${node.status}`}
-              class:current={node.current}
-              aria-current={node.current ? "page" : undefined}
-              title={node.title}
-              style:height={`${node.height}px`}
-              use:scrollIntoViewWhen={node.current}
-              onclick={() => open(node)}
+              class={`thread-node ${head.node.kind} status-${head.node.status} tone-${head.tone}`}
+              class:current={head.node.current}
+              aria-current={head.node.current ? "page" : undefined}
+              title={head.node.title}
+              style:left={`${head.x + TIMELINE_CONTENT_OFFSET + PADDING_PX}px`}
+              style:top={`${head.y - TIMELINE_HEAD_HEIGHT / 2 + PADDING_PX}px`}
+              style:width={`${TIMELINE_HEAD_WIDTH}px`}
+              style:height={`${TIMELINE_HEAD_HEIGHT}px`}
+              use:scrollIntoViewWhen={head.node.current}
+              onclick={() => open(head.node)}
             >
               <span class="thread-node-heading">
                 <span class="thread-node-dot" aria-hidden="true"></span>
-                <span class="thread-node-label">{node.label}</span>
+                <span class="thread-node-label">{head.node.label}</span>
+                {#if head.node.snippet}<span class="thread-node-quote">“{head.node.snippet}”</span>{/if}
               </span>
-              {#if node.snippet}<span class="thread-node-quote">“{node.snippet}”</span>{/if}
-              <span class="thread-node-meta">{node.meta}</span>
+              <span class="thread-node-meta">{head.node.meta}</span>
             </button>
-            {#each node.bookmarkRows as bookmark (bookmark.id)}
+          {/each}
+          {#each replies as reply (reply.id)}
+            <button
+              type="button"
+              class={`thread-reply-dot tone-${reply.tone}`}
+              class:branching={reply.threads > 0}
+              class:bookmarked={reply.bookmarks.length > 0}
+              aria-label={reply.title}
+              title={reply.title}
+              style:left={`${reply.x + PADDING_PX}px`}
+              style:top={`${reply.y + PADDING_PX}px`}
+              onclick={() => openReply(reply)}
+            ></button>
+            {#each reply.bookmarks as bookmark, index (bookmark.id)}
               <button
                 type="button"
                 class="thread-node-bookmark"
                 title={`Go to the bookmark: “${bookmark.quote}”`}
-                style:height={`${THREAD_BOOKMARK_ROW_HEIGHT}px`}
-                onclick={() => openBookmark(node, bookmark)}
+                style:left={`${reply.x + TIMELINE_CONTENT_OFFSET + index * (TIMELINE_BOOKMARK_WIDTH + TIMELINE_BOOKMARK_GAP) + PADDING_PX}px`}
+                style:top={`${reply.y + PADDING_PX}px`}
+                style:width={`${TIMELINE_BOOKMARK_WIDTH}px`}
+                onclick={() => openReply(reply)}
               >
                 <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 2.5h8v11.2L8 10.8l-4 2.9z" fill="currentColor" /></svg>
                 <span>{bookmark.snippet}</span>
               </button>
             {/each}
-            </div>
           {/each}
         </div>
         </div>
@@ -304,13 +326,12 @@
     overscroll-behavior: contain;
   }
 
-  /* Centres a tree smaller than the viewport; a larger one scrolls from its start. */
+  /* The timeline starts in the corner, where its first line does. */
   .thread-tree-sizer {
     display: flex;
     width: max-content;
     min-width: 100%;
     min-height: 100%;
-    justify-content: center;
   }
 
   /* Reserves the scaled size so native scrolling covers the whole zoomed tree. */
@@ -321,34 +342,88 @@
     transform-origin: 0 0;
   }
 
+  /* One colour per line: the main conversation's, then five that threads take in turn. */
+  .tone-0 { --lane: color-mix(in srgb, var(--text) 62%, var(--border)); }
+  .tone-1 { --lane: var(--accent); }
+  .tone-2 { --lane: var(--green); }
+  .tone-3 { --lane: var(--yellow); }
+  .tone-4 { --lane: var(--red); }
+  .tone-5 { --lane: color-mix(in srgb, var(--accent) 50%, var(--green)); }
+
   .thread-tree-edges { position: absolute; inset: 0; }
 
+  .thread-tree-edges line,
   .thread-tree-edges path {
     fill: none;
-    stroke: color-mix(in srgb, var(--accent) 42%, var(--border));
-    stroke-width: 1.5;
+    stroke: var(--lane);
+    stroke-linecap: round;
+    stroke-width: 2;
   }
 
-  .thread-node-block {
+  .thread-tree-edges line.current { stroke-width: 3; }
+
+  /* Where a line starts: a ring beside the session's label. */
+  .thread-head-mark {
     position: absolute;
-    display: flex;
-    flex-direction: column;
+    width: 14px;
+    height: 14px;
+    box-sizing: border-box;
+    border: 3px solid var(--lane);
+    border-radius: 50%;
+    background: var(--panel);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
   }
+
+  .thread-head-mark.current { background: var(--lane); box-shadow: 0 0 0 3px color-mix(in srgb, var(--lane) 28%, transparent); }
+
+  /* A reply: the dot is small, the button around it is big enough to press. */
+  .thread-reply-dot {
+    position: absolute;
+    display: grid;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    transform: translate(-50%, -50%);
+    cursor: pointer;
+  }
+
+  .thread-reply-dot::before {
+    width: 12px;
+    height: 12px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    background: var(--lane);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--bg) 55%, var(--panel));
+    content: "";
+    transition: transform .12s ease;
+  }
+
+  .thread-reply-dot.branching::before { width: 14px; height: 14px; }
+  .thread-reply-dot.bookmarked::before { border: 2px solid var(--yellow); }
+  .thread-reply-dot:hover::before { transform: scale(1.5); }
+  .thread-reply-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
   .thread-node-bookmark {
+    position: absolute;
     display: flex;
+    height: 20px;
     min-width: 0;
-    flex: none;
     align-items: center;
-    gap: 6px;
-    padding: 0 9px;
+    gap: 5px;
+    padding: 0 7px;
     border: 1px solid color-mix(in srgb, var(--yellow) 30%, var(--border));
-    border-radius: 8px;
+    border-radius: 7px;
     background: color-mix(in srgb, var(--yellow) 7%, var(--panel-2));
     color: var(--text-secondary);
     font: inherit;
-    font-size: 11.5px;
+    font-size: 11px;
     text-align: start;
+    transform: translateY(-50%);
     cursor: pointer;
   }
 
@@ -357,17 +432,19 @@
   .thread-node-bookmark:hover { border-color: var(--yellow); color: var(--text); }
   .thread-node-bookmark:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+  /* A session's label, beside the start of its line. */
   .thread-node {
+    position: absolute;
     display: flex;
-    flex: none;
+    box-sizing: border-box;
     flex-direction: column;
     justify-content: center;
     gap: 2px;
-    padding: 7px 11px;
+    padding: 4px 9px;
     overflow: hidden;
-    border: 1px solid var(--border);
-    border-radius: 11px;
-    background: var(--panel-2);
+    border: 1px solid transparent;
+    border-radius: 9px;
+    background: transparent;
     color: var(--text);
     font: inherit;
     text-align: start;
@@ -375,22 +452,21 @@
     transition: border-color .14s ease, background .14s ease;
   }
 
-  .thread-node:hover { border-color: var(--accent); background: var(--surface-hover); }
+  .thread-node:hover { border-color: var(--lane); background: var(--surface-hover); }
   .thread-node:focus-visible, .thread-tree-controls button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .thread-node.root { border-color: color-mix(in srgb, var(--text) 26%, var(--border)); }
 
   .thread-node.current {
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 13%, var(--panel-2));
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 24%, transparent);
+    border-color: var(--lane);
+    background: color-mix(in srgb, var(--lane) 12%, var(--panel-2));
   }
 
-  .thread-node-heading { display: flex; min-width: 0; align-items: center; gap: 7px; }
+  .thread-node-heading { display: flex; min-width: 0; align-items: baseline; gap: 7px; }
 
   .thread-node-dot {
     width: 7px;
     height: 7px;
     flex: none;
+    align-self: center;
     border-radius: 50%;
     background: var(--stopped, var(--muted));
   }
@@ -407,8 +483,8 @@
     white-space: nowrap;
   }
 
-  .thread-node-label { font-size: 13px; font-weight: 650; }
-  .thread-node-quote { color: var(--text-secondary); font-size: 11.5px; }
+  .thread-node-label { flex: 0 1 auto; font-size: 13px; font-weight: 650; }
+  .thread-node-quote { min-width: 0; flex: 1 1 0; color: var(--text-secondary); font-size: 11.5px; }
   .thread-node-meta { color: var(--muted); font-size: 10.5px; }
 
   @media (max-width: 760px) {
@@ -420,6 +496,6 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .thread-node { transition: none; }
+    .thread-node, .thread-reply-dot::before { transition: none; }
   }
 </style>

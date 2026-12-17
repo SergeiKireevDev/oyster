@@ -235,6 +235,12 @@ test("threads nest, list as one family, and are deleted children first", sqliteC
   assert.deepEqual(tree.threads.map((thread) => thread.messages), [0, 0, 0]);
   assert.equal((await threads.tree(reference("root"))).currentThreadId, null);
 
+  // The timeline asks for each session's own replies: the ones a thread inherited are its parent's.
+  assert.equal(tree.root.replies, undefined);
+  const timeline = await threads.tree(reference("root"), { replies: true });
+  assert.deepEqual(timeline.root.replies, [anchorId]);
+  assert.deepEqual(timeline.threads.map((thread) => thread.replies), [[], [], []]);
+
   assert.deepEqual((await threads.descendants(reference("root"))).map((entry) => entry.id), [nested.thread.id, first.thread.id, second.thread.id]);
   assert.deepEqual((await threads.descendants(reference(first.thread.sessionId))).map((entry) => entry.id), [nested.thread.id]);
   assert.deepEqual(await threads.descendants(reference(nested.thread.sessionId)), []);
