@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { get } from "svelte/store";
 import { createThreadsAssembly } from "../public/src/features/threads/createThreadsAssembly.js";
 import {
-  bookmarkCountLabel, bookmarksByAnchor, findBookmark, layoutThreadTimeline, replyHeat, nextBlockSelection, normalizeQuote, quoteSnippet, readThreadSelection, runnerRootSessionKey,
+  bookmarkCountLabel, bookmarksByAnchor, findBookmark, familyTimeRange, layoutThreadTimeline, replyHeat, nextBlockSelection, normalizeQuote, quoteSnippet, readThreadSelection, runnerRootSessionKey,
   sentenceAt, splitSentences, threadFamilyActivity, threadPath, threadsByAnchor, threadSubtreeIds, THREAD_QUESTIONS, unreadAnswers,
 } from "../public/src/features/threads/threadModel.js";
 import { highlightThreadQuotes, locateQuote } from "../public/src/lib/threadQuoteHighlights.js";
@@ -82,14 +82,26 @@ test("the timeline gives every session a lane of reply dots and branches threads
       { ...family[1], attentionUnread: true, replies: [] },
       family[2],
     ],
-  }, { currentSessionKey: "key-c", now: NOW });
+  }, { currentSessionKey: "key-c" });
   const byId = new Map(layout.nodes.map((node) => [node.id, node]));
-  // A dot is as hot as its reply is recent: 1 within the minute, 0 after a week, unknown without a time.
+  // Heat is relative to the family: 1 for its newest moment, 0 for its oldest, unknown without a time.
   const heat = new Map(layout.rows.filter((row) => row.type === "reply").map((row) => [row.id, row.heat]));
-  assert.deepEqual([heat.get("root:r1"), heat.get("root:anchor-a"), heat.get("root:r3"), heat.get("a:a2")], [0, 1, null, null]);
-  assert.ok(heat.get("a:anchor-c") > 0.5 && heat.get("a:anchor-c") < 0.6);
+  assert.deepEqual([heat.get("root:r1"), heat.get("root:r3"), heat.get("a:a2")], [0, null, null]);
+  // Half by age on a log scale, half by rank among the family's four moments.
+  assert.ok(heat.get("root:anchor-a") > 0.8 && heat.get("root:anchor-a") < 0.85);
+  assert.ok(heat.get("a:anchor-c") > 0.4 && heat.get("a:anchor-c") < 0.5);
   assert.equal(layout.rows.find((row) => row.id === "a:anchor-c").timestamp, NOW - 60 * 60_000);
-  assert.deepEqual([replyHeat(NOW + 5000, NOW), replyHeat(undefined, NOW), replyHeat(NOW - DAY, NOW) > replyHeat(NOW - 2 * DAY, NOW)], [1, null, true]);
+  const range = { oldest: NOW - 8 * DAY, newest: NOW - 20_000 };
+  assert.deepEqual(familyTimeRange({ root: { replies: [{ entryId: "x", timestamp: NOW - 8 * DAY }, { entryId: "y" }] }, threads: [{ createdAt: new Date(NOW - 20_000).toISOString() }] }), { ...range, times: [range.oldest, range.newest] });
+  assert.deepEqual(familyTimeRange({ root: {}, threads: [] }), { oldest: null, newest: null, times: [] });
+  // Rank spreads the colours: after a long silence, a burst of replies a minute apart still spans half the scale.
+  const burst = { oldest: NOW - 30 * DAY, newest: NOW, times: [NOW - 30 * DAY, NOW - 180_000, NOW - 120_000, NOW - 60_000, NOW] };
+  const spread = burst.times.map((time) => replyHeat(time, burst));
+  assert.deepEqual([spread[0], spread[4]], [0, 1]);
+  assert.ok(spread[1] < spread[2] && spread[2] < spread[3] && spread[4] - spread[1] > 0.4);
+  // The newest is the hottest however long ago it was; a family written in one moment is all hot.
+  assert.deepEqual([replyHeat(range.newest, range), replyHeat(NOW, range), replyHeat(range.oldest - DAY, range), replyHeat(undefined, range), replyHeat(5, { oldest: 5, newest: 5 }), replyHeat(5, { oldest: null, newest: null })], [1, 1, 0, null, 1, null]);
+  assert.ok(replyHeat(NOW - DAY, range) > replyHeat(NOW - 2 * DAY, range));
   assert.deepEqual(layout.nodes.map((node) => [node.id, node.status, node.depth, node.replies]), [["root", "idle", 0, 3], ["a", "busy", 1, 2], ["c", "dormant", 2, 0], ["b", "unread", 1, 0]]);
   assert.deepEqual(layout.nodes.filter((node) => node.current).map((node) => node.id), ["c"]);
   assert.equal(byId.get("a").snippet, "quote of a");
@@ -109,13 +121,14 @@ test("the timeline gives every session a lane of reply dots and branches threads
   ]);
   const quoted = layout.rows.find((row) => row.id === "root:anchor-a");
   assert.deepEqual([quoted.type, quoted.sessionKey, quoted.entryId, quoted.ordinal, quoted.of, quoted.threads], ["reply", "key-root", "anchor-a", 2, 3, 2]);
-  // A head is as hot as its session's start: a thread's creation, the main conversation's first reply.
+  // A head is as hot as its session's start: a thread's creation (here the family's newest moment), the main conversation's first reply.
   assert.deepEqual(layout.nodes.map((node) => [node.id, node.heat]), [["root", 0], ["a", 1], ["c", null], ["b", null]]);
   assert.equal(layout.rows.find((row) => row.id === "a:head").heat, 1);
+  const warm = heat.get("root:anchor-a");
   // A lane is cut into segments, each shading from the heat of one mark to the next; the root's runs on to its last reply.
   const segments = layout.lanes.map((lane) => [lane.id, lane.x, lane.y1, lane.y2, lane.from, lane.to]);
   assert.deepEqual(segments.filter((lane) => lane[0].startsWith("root:")), [
-    ["root:head>root:r1", 9, 32, 77, 0, 0], ["root:r1>root:anchor-a", 9, 77, 103, 0, 1], ["root:anchor-a>root:r3", 9, 103, 373, 1, null],
+    ["root:head>root:r1", 9, 32, 77, 0, 0], ["root:r1>root:anchor-a", 9, 77, 103, 0, warm], ["root:anchor-a>root:r3", 9, 103, 373, warm, null],
   ]);
   assert.deepEqual(segments.filter((lane) => lane[0].startsWith("a:")).map((lane) => lane.slice(0, 4)), [["a:head>a:anchor-c", 39, 148, 193], ["a:anchor-c>a:a2", 39, 193, 283]]);
   assert.deepEqual(layout.lanes.filter((lane) => lane.current), []);
@@ -126,7 +139,7 @@ test("the timeline gives every session a lane of reply dots and branches threads
     ["root:b", null, "M9,313 Q9,328 24,328 H39"],
   ]);
   // A lane whose last reply is quoted reaches down to where that thread leaves it.
-  const tail = layoutThreadTimeline({ root: { sessionKey: "key-root", replies: [{ entryId: "anchor-a", timestamp: NOW }] }, threads: [family[0]] }, { now: NOW });
+  const tail = layoutThreadTimeline({ root: { sessionKey: "key-root", replies: [{ entryId: "anchor-a", timestamp: NOW }] }, threads: [family[0]] });
   assert.deepEqual(tail.lanes.map((lane) => [lane.id, lane.y1, lane.y2, lane.from, lane.to]), [["root:head>root:anchor-a", 32, 77, 1, 1], ["root:anchor-a>", 77, 107, 1, 1]]);
   assert.equal(layout.width, 69 + 18 + 320);
   assert.equal(layout.height, 4 * 64 + 5 * 26);

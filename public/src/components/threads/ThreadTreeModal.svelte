@@ -15,8 +15,8 @@
    * reply, and every thread branches off to the right at the reply it quotes,
    * with a line and dots of its own. A dot opens its session at that reply; the
    * bookmarks of a reply sit beside its dot and do the same. Lines and dots
-   * are one heatmap of recency: a reply written just now is red, one from the
-   * last hour yellow, and they cool to grey over a week; a line shades from
+   * are one heatmap of recency, relative to the family: its newest reply is
+   * red, older ones cool through yellow to grey at its oldest; a line shades from
    * one reply's colour to the next, and a branch has the colour of the moment
    * its thread was opened. Each line starts
    * with the session's label, which opens the session: a thread is titled with
@@ -38,7 +38,7 @@
   const HEAT_GLOW = 0.75;
   let zoom = $state(1);
 
-  const layout = $derived(layoutThreadTimeline($threadView, { currentSessionKey: $threadView.sessionKey, now: Date.now() }));
+  const layout = $derived(layoutThreadTimeline($threadView, { currentSessionKey: $threadView.sessionKey }));
   const canvasWidth = $derived(layout.width + PADDING_PX * 2);
   const canvasHeight = $derived(layout.height + PADDING_PX * 2);
   const unread = $derived(unreadAnswers($threadView));
@@ -90,8 +90,8 @@
   <!-- Always reachable: on a phone the tree fills the screen, leaving no backdrop to tap and no Escape key. -->
   <div class="thread-tree-bar">
     {#if heated}
-      <span class="thread-heat-legend" title="Colour tells how recently a reply was written: red within the last minute, yellow within the hour, grey after a week">
-        older <span class="thread-heat-scale" aria-hidden="true"></span> recent
+      <span class="thread-heat-legend" title="Colour tells how recent a reply is among these conversations: red is the newest, grey the oldest">
+        oldest <span class="thread-heat-scale" aria-hidden="true"></span> newest
       </span>
     {/if}
     {#if nodes.size > 1}

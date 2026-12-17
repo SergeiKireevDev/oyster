@@ -154,20 +154,45 @@ function nodeStatus(node) {
   return node.alive ? "idle" : "dormant";
 }
 
-// A reply this recent is as hot as a dot gets; one this old is as cold.
-const HEAT_HOT_MS = 60_000;
-const HEAT_COLD_MS = 7 * 24 * 60 * 60_000;
+// Ages are compared in minutes, on a logarithmic scale.
+const HEAT_UNIT_MS = 60_000;
+// How much of a moment's heat is its rank among the family's moments; the rest is its age.
+const HEAT_RANK_SHARE = 0.5;
 
 /**
- * How recently a reply was written, from 1 (within the last minute) down to 0
- * (a week ago or more), or null when its time is unknown. The scale is
- * logarithmic, so the last hour takes about half of it: recent activity is
- * told apart, and everything old looks alike.
+ * Where a moment sits between the oldest and the newest moment of a family,
+ * from 0 (the oldest) to 1 (the newest), or null when its time is unknown.
+ * Heat is relative to the family, not to the clock: the newest reply is the
+ * hottest however long ago it was written.
+ *
+ * Two readings are blended. By age, on a logarithmic scale of the time since
+ * the newest moment, so what happened shortly before it is told apart. And by
+ * rank among the family's moments (`times`, sorted), which spreads the
+ * colours over the replies evenly: a burst of replies after a long silence
+ * does not turn everything either red or grey.
  */
-export function replyHeat(timestamp, now = Date.now()) {
-  if (!Number.isFinite(timestamp)) return null;
-  const age = Math.min(HEAT_COLD_MS, Math.max(HEAT_HOT_MS, now - timestamp));
-  return 1 - Math.log(age / HEAT_HOT_MS) / Math.log(HEAT_COLD_MS / HEAT_HOT_MS);
+export function replyHeat(timestamp, { oldest, newest, times = [] }) {
+  if (!Number.isFinite(timestamp) || !Number.isFinite(newest)) return null;
+  const span = Math.max(0, newest - oldest);
+  if (!span) return 1;
+  const age = Math.min(span, Math.max(0, newest - timestamp));
+  const byAge = 1 - Math.log1p(age / HEAT_UNIT_MS) / Math.log1p(span / HEAT_UNIT_MS);
+  if (times.length < 2) return byAge;
+  // The moments at or before this one, as a share of the others.
+  let earlier = 0;
+  while (earlier < times.length && times[earlier] <= timestamp) earlier++;
+  const byRank = Math.max(0, earlier - 1) / (times.length - 1);
+  return HEAT_RANK_SHARE * byRank + (1 - HEAT_RANK_SHARE) * byAge;
+}
+
+/** The moments of a family, sorted, with the oldest and newest: every listed reply and every thread's creation. */
+export function familyTimeRange(family) {
+  const moments = [family?.root, ...(family?.threads ?? [])].flatMap((session) => [
+    Date.parse(session?.createdAt ?? ""),
+    ...(Array.isArray(session?.replies) ? session.replies.map((reply) => reply?.timestamp) : []),
+  ]).filter(Number.isFinite);
+  const times = [...new Set(moments)].sort((left, right) => left - right);
+  return { oldest: times[0] ?? null, newest: times.at(-1) ?? null, times };
 }
 
 /**
@@ -184,15 +209,17 @@ export function replyHeat(timestamp, now = Date.now()) {
  * ones, so a thread or bookmark is never dropped. Coordinates are the centres
  * of the heads and dots, in pixels.
  *
- * Everything carries a heat at `now` (see `replyHeat`; null when the time is
- * unknown), so lines and dots can be coloured as one heatmap of recency: a
+ * Everything carries a heat (see `replyHeat`; null when the time is unknown)
+ * relative to the newest moment of the family, so lines and dots can be
+ * coloured as one heatmap of recency: a
  * dot has its reply's, a head the time its session started (a thread's
  * creation, the main conversation's first reply), a lane is cut into segments
  * that run from the heat of one mark to the heat of the next, and a branch
  * has its thread's.
  */
-export function layoutThreadTimeline(family, { currentSessionKey = null, now = Date.now() } = {}) {
+export function layoutThreadTimeline(family, { currentSessionKey = null } = {}) {
   if (!family?.root) return { nodes: [], rows: [], lanes: [], edges: [], width: 0, height: 0 };
+  const range = familyTimeRange(family);
   const root = { ...family.root, id: "root", kind: "root", label: family.root.name || "Session", quote: "" };
   const childrenByParent = new Map();
   for (const thread of family.threads ?? []) {
@@ -240,7 +267,7 @@ export function layoutThreadTimeline(family, { currentSessionKey = null, now = D
     const replyIds = [...new Set([...timeByEntry.keys(), ...anchors])];
     const x = depth * TIMELINE_LANE_WIDTH + TIMELINE_DOT_RADIUS;
     const started = node.kind === "root" ? timeByEntry.values().next().value ?? null : Date.parse(node.createdAt ?? "");
-    const heat = replyHeat(started, now);
+    const heat = replyHeat(started, range);
     const placed = {
       id: node.id,
       kind: node.kind,
@@ -280,7 +307,7 @@ export function layoutThreadTimeline(family, { currentSessionKey = null, now = D
         threads: branches.length,
         bookmarks: marks,
         timestamp: timeByEntry.get(entryId) ?? null,
-        heat: replyHeat(timeByEntry.get(entryId) ?? null, now),
+        heat: replyHeat(timeByEntry.get(entryId) ?? null, range),
         x,
         y: 0,
       }, TIMELINE_REPLY_HEIGHT, marks.length * (TIMELINE_BOOKMARK_WIDTH + TIMELINE_BOOKMARK_GAP));
