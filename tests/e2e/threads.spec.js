@@ -193,7 +193,9 @@ test("a question about selected text opens a thread that lives inside its sessio
   expect(lanes[1][0]).toBeGreaterThan(lanes[0][0]);
   expect(lanes[2][0]).toBeGreaterThan(lanes[1][0]);
   expect(lanes[2][1]).toBeGreaterThan(lanes[1][1]);
-  await expect(page.locator(".thread-node.current .thread-node-label")).toHaveText("How?");
+  // A thread is titled with the passage it quotes; its question is a pill beside it.
+  await expect(page.locator(".thread-node.current .thread-node-label")).toHaveText("“Supercalifragilistic”");
+  await expect(page.locator(".thread-node-pill")).toHaveText(["Why?", "How?"]);
   await expect(page.locator(".thread-node.root .thread-node-label")).toHaveText("Supercalifragilistic");
   await page.locator(".thread-node.root").click();
   await expect(page.locator("#overlay")).not.toHaveClass(/\bopen\b/);

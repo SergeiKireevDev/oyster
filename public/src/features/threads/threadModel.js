@@ -21,8 +21,10 @@ const TIMELINE_LANE_WIDTH = 30;
 const TIMELINE_DOT_RADIUS = 9;
 // From a dot's centre to what is drawn beside it.
 export const TIMELINE_CONTENT_OFFSET = 18;
-export const TIMELINE_HEAD_HEIGHT = 52;
-export const TIMELINE_HEAD_WIDTH = 248;
+// A head shows up to two lines of the quoted passage, then the question and activity.
+export const TIMELINE_HEAD_HEIGHT = 64;
+export const TIMELINE_HEAD_WIDTH = 320;
+const TIMELINE_HEADING_MAX_CHARS = 160;
 const TIMELINE_REPLY_HEIGHT = 26;
 export const TIMELINE_BOOKMARK_WIDTH = 150;
 export const TIMELINE_BOOKMARK_GAP = 6;
@@ -222,6 +224,8 @@ export function layoutThreadTimeline(family, { currentSessionKey = null } = {}) 
       anchorEntryId: node.anchorEntryId ?? null,
       label: node.label,
       snippet: quoteSnippet(node.quote, 54),
+      // What a head is titled with: the passage a thread is about, the name of the main conversation.
+      heading: node.kind === "root" ? node.label : quoteSnippet(node.quote, TIMELINE_HEADING_MAX_CHARS) || node.label,
       messages: node.messages ?? null,
       replies: replyIds.length,
       bookmarks: bookmarks.length,
