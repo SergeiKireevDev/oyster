@@ -14,7 +14,8 @@
    * reply, and every thread branches off to the right at the reply it quotes,
    * with a line and dots of its own. A dot opens its session at that reply; the
    * bookmarks of a reply sit beside its dot and do the same. Each line starts
-   * with the session's label, which opens the session. The canvas scrolls
+   * with the session's label, which opens the session: a thread is titled with
+   * the passage it quotes, its question beside it as a pill. The canvas scrolls
    * natively (so touch panning works) and scales with the zoom controls; the
    * open session's label is scrolled into view when the timeline appears.
    *
@@ -126,12 +127,12 @@
               use:scrollIntoViewWhen={head.node.current}
               onclick={() => open(head.node)}
             >
+              <span class="thread-node-label">{head.node.kind === "root" ? head.node.heading : `“${head.node.heading}”`}</span>
               <span class="thread-node-heading">
                 <span class="thread-node-dot" aria-hidden="true"></span>
-                <span class="thread-node-label">{head.node.label}</span>
-                {#if head.node.snippet}<span class="thread-node-quote">“{head.node.snippet}”</span>{/if}
+                {#if head.node.kind === "thread"}<span class="thread-node-pill">{head.node.label}</span>{/if}
+                <span class="thread-node-meta">{head.node.meta}</span>
               </span>
-              <span class="thread-node-meta">{head.node.meta}</span>
             </button>
           {/each}
           {#each replies as reply (reply.id)}
@@ -460,13 +461,12 @@
     background: color-mix(in srgb, var(--lane) 12%, var(--panel-2));
   }
 
-  .thread-node-heading { display: flex; min-width: 0; align-items: baseline; gap: 7px; }
+  .thread-node-heading { display: flex; min-width: 0; align-items: center; gap: 6px; }
 
   .thread-node-dot {
     width: 7px;
     height: 7px;
     flex: none;
-    align-self: center;
     border-radius: 50%;
     background: var(--stopped, var(--muted));
   }
@@ -475,17 +475,40 @@
   .status-busy .thread-node-dot { background: var(--yellow); }
   .status-unread .thread-node-dot { background: var(--accent); }
 
-  .thread-node-label,
-  .thread-node-quote,
+  /* As much of the title as two lines hold. */
+  .thread-node-label {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .thread-node-pill,
   .thread-node-meta {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .thread-node-label { flex: 0 1 auto; font-size: 13px; font-weight: 650; }
-  .thread-node-quote { min-width: 0; flex: 1 1 0; color: var(--text-secondary); font-size: 11.5px; }
-  .thread-node-meta { color: var(--muted); font-size: 10.5px; }
+  /* The question asked about the passage. */
+  .thread-node-pill {
+    max-width: 55%;
+    flex: 0 1 auto;
+    padding: 0 7px;
+    border: 1px solid color-mix(in srgb, var(--lane) 45%, var(--border));
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--lane) 14%, transparent);
+    font-size: 10.5px;
+    font-weight: 650;
+    line-height: 1.55;
+  }
+
+  .thread-node-meta { min-width: 0; flex: 1 1 0; color: var(--muted); font-size: 10.5px; }
 
   @media (max-width: 760px) {
     .thread-tree-body { flex-direction: column; }

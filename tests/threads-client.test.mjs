@@ -84,27 +84,31 @@ test("the timeline gives every session a lane of reply dots and branches threads
   assert.deepEqual(layout.nodes.map((node) => [node.id, node.status, node.depth, node.tone, node.replies]), [["root", "idle", 0, 0, 3], ["a", "busy", 1, 1, 2], ["c", "dormant", 2, 2, 0], ["b", "unread", 1, 3, 0]]);
   assert.deepEqual(layout.nodes.filter((node) => node.current).map((node) => node.id), ["c"]);
   assert.equal(byId.get("a").snippet, "quote of a");
+  // A thread's head is titled with the passage it quotes, cropped; its question is the label beside it.
+  assert.deepEqual(layout.nodes.map((node) => [node.heading, node.label]), [["Main", "Main"], ["quote of a", "a?"], ["quote of c", "c?"], ["quote of b", "b?"]]);
+  const long = layoutThreadTimeline({ root: { sessionKey: "key-root" }, threads: [{ ...family[0], quote: "word ".repeat(60) }] }).nodes[1].heading;
+  assert.deepEqual([long.length, long.endsWith("…")], [160, true]);
 
   // One head or dot per row: a thread's rows sit right below the reply it quotes, before its parent's next reply.
   assert.deepEqual(layout.rows.map((row) => [row.id, row.x, row.y]), [
-    ["root:head", 9, 26], ["root:r1", 9, 65], ["root:anchor-a", 9, 91],
-    ["a:head", 39, 130], ["a:anchor-c", 39, 169],
-    ["c:head", 69, 208],
-    ["a:a2", 39, 247],
-    ["b:head", 39, 286],
-    ["root:r3", 9, 325],
+    ["root:head", 9, 32], ["root:r1", 9, 77], ["root:anchor-a", 9, 103],
+    ["a:head", 39, 148], ["a:anchor-c", 39, 193],
+    ["c:head", 69, 238],
+    ["a:a2", 39, 283],
+    ["b:head", 39, 328],
+    ["root:r3", 9, 373],
   ]);
   const quoted = layout.rows.find((row) => row.id === "root:anchor-a");
   assert.deepEqual([quoted.type, quoted.sessionKey, quoted.entryId, quoted.ordinal, quoted.of, quoted.threads], ["reply", "key-root", "anchor-a", 2, 3, 2]);
   // A lane runs from its head to its last reply; a branch leaves the quoted reply's dot and bends into the thread's head.
-  assert.deepEqual(layout.lanes.map((lane) => [lane.id, lane.x, lane.y1, lane.y2, lane.current]), [["c", 69, 208, 208, true], ["a", 39, 130, 247, false], ["b", 39, 286, 286, false], ["root", 9, 26, 325, false]]);
+  assert.deepEqual(layout.lanes.map((lane) => [lane.id, lane.x, lane.y1, lane.y2, lane.current]), [["c", 69, 238, 238, true], ["a", 39, 148, 283, false], ["b", 39, 328, 328, false], ["root", 9, 32, 373, false]]);
   assert.deepEqual(layout.edges.map((edge) => [edge.id, edge.tone, edge.path]), [
-    ["a:c", 2, "M39,169 V193 Q39,208 54,208 H69"],
-    ["root:a", 1, "M9,91 V115 Q9,130 24,130 H39"],
-    ["root:b", 3, "M9,91 V271 Q9,286 24,286 H39"],
+    ["a:c", 2, "M39,193 V223 Q39,238 54,238 H69"],
+    ["root:a", 1, "M9,103 V133 Q9,148 24,148 H39"],
+    ["root:b", 3, "M9,103 V313 Q9,328 24,328 H39"],
   ]);
-  assert.equal(layout.width, 69 + 18 + 248);
-  assert.equal(layout.height, 4 * 52 + 5 * 26);
+  assert.equal(layout.width, 69 + 18 + 320);
+  assert.equal(layout.height, 4 * 64 + 5 * 26);
 
   // Without the replies, the quoted ones still get their dot; a thread with no known reply leaves from the head.
   const bare = layoutThreadTimeline({ root: { sessionKey: "key-root" }, threads: [family[0], { ...family[1], anchorEntryId: null }] });
@@ -495,7 +499,7 @@ test("bookmarks group under the reply they quote and count per session of the fa
     { id: "b2", anchorEntryId: "reply-1", quote: "the cache", snippet: "the cache" },
   ]);
   // Two bookmarks side by side are wider than a head's label.
-  assert.equal(layout.width, Math.max(9 + 18 + 2 * 156, 69 + 18 + 248));
+  assert.equal(layout.width, Math.max(9 + 18 + 2 * 156, 69 + 18 + 320));
 });
 
 test("the bookmark button bookmarks a passage, lets go of an existing bookmark, and rows remove theirs", async () => {
