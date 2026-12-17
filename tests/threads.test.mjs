@@ -11,7 +11,7 @@ import { createSessionOperations } from "../server/session-operations.mjs";
 import { createSessionReferenceCodec } from "../server/session-references.mjs";
 import { createSqliteSessionCatalog } from "../server/sessions/sqliteCatalog.mjs";
 import {
-  buildThreadPrompt, countPromptOccurrences, createThreadService, forkPointIndex,
+  buildThreadPrompt, countPromptOccurrences, createThreadService, forkPointIndex, messageTime,
   threadBoundaryIndex, threadLabel, threadTitle,
 } from "../server/threads.mjs";
 
@@ -238,7 +238,10 @@ test("threads nest, list as one family, and are deleted children first", sqliteC
   // The timeline asks for each session's own replies: the ones a thread inherited are its parent's.
   assert.equal(tree.root.replies, undefined);
   const timeline = await threads.tree(reference("root"), { replies: true });
-  assert.deepEqual(timeline.root.replies, [anchorId]);
+  assert.deepEqual(timeline.root.replies.map((reply) => reply.entryId), [anchorId]);
+  // Each reply says when it was written, for the timeline's heat.
+  assert.ok(Math.abs(timeline.root.replies[0].timestamp - Date.now()) < 60_000);
+  assert.deepEqual([messageTime({ entryTimestamp: "2026-11-22T10:00:00.000Z", timestamp: 5 }), messageTime({ timestamp: 5 }), messageTime({ timestamp: "soon" }), messageTime({})], [Date.parse("2026-11-22T10:00:00.000Z"), 5, null, null]);
   assert.deepEqual(timeline.threads.map((thread) => thread.replies), [[], [], []]);
 
   assert.deepEqual((await threads.descendants(reference("root"))).map((entry) => entry.id), [nested.thread.id, first.thread.id, second.thread.id]);

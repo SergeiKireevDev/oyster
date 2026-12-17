@@ -65,6 +65,13 @@ export function messageText(message) {
     .join("\n");
 }
 
+/** When a transcript message was written, in epoch milliseconds; null when it carries no usable time. */
+export function messageTime(message) {
+  const raw = message?.entryTimestamp ?? message?.timestamp;
+  const time = typeof raw === "number" ? raw : Date.parse(raw ?? "");
+  return Number.isFinite(time) ? time : null;
+}
+
 /** The first prompt of a thread: the quote as a Markdown blockquote, then the question. */
 export function buildThreadPrompt({ quote, question, text = "" }) {
   const block = String(quote).split("\n").map((line) => `> ${line}`.trimEnd()).join("\n");
@@ -376,8 +383,10 @@ export function createThreadService({
   }
 
   /**
-   * The entry ids of the replies a session wrote itself, oldest first: every
-   * assistant message that carries text. A thread's inherited history is left out.
+   * The replies a session wrote itself, oldest first: every assistant message
+   * that carries text, as its entry id and when it was written (epoch
+   * milliseconds, or null when the store did not record it). A thread's
+   * inherited history is left out.
    */
   async function sessionReplies(sessionRef, row = null) {
     if (sessionRef.backend !== catalog.backend) return [];
@@ -387,7 +396,9 @@ export function createThreadService({
       messages = Array.isArray(transcript?.messages) ? transcript.messages : [];
     } catch { return []; }
     const own = row ? messages.slice(threadBoundaryIndex(messages, { forkEntryId: row.fork_entry_id, prompt: row.prompt, promptOrdinal: row.prompt_ordinal })) : messages;
-    return own.filter((message) => message?.role === "assistant" && message.entryId && messageText(message).trim()).map((message) => message.entryId);
+    return own
+      .filter((message) => message?.role === "assistant" && message.entryId && messageText(message).trim())
+      .map((message) => ({ entryId: message.entryId, timestamp: messageTime(message) }));
   }
 
   /**

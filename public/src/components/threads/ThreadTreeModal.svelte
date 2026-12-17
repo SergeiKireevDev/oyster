@@ -3,6 +3,7 @@
     bookmarkCountLabel, layoutThreadTimeline, TIMELINE_BOOKMARK_GAP, TIMELINE_BOOKMARK_WIDTH, TIMELINE_CONTENT_OFFSET, TIMELINE_HEAD_HEIGHT, TIMELINE_HEAD_WIDTH, unreadAnswers,
   } from "../../features/threads/threadModel.js";
   import { scrollIntoViewWhen } from "../../lib/modalDomAdapters.js";
+  import { formatRelativeTime } from "../../lib/relativeTime.js";
   import { getUiActionRegistry } from "../../runtime/uiActionContext.js";
   import { THREAD_NAVIGATE_ACTION } from "../../runtime/uiActionNames.js";
   import { closeModalState } from "../../stores/modal.js";
@@ -13,7 +14,11 @@
    * is: the main conversation runs straight down as a line with one dot per
    * reply, and every thread branches off to the right at the reply it quotes,
    * with a line and dots of its own. A dot opens its session at that reply; the
-   * bookmarks of a reply sit beside its dot and do the same. Each line starts
+   * bookmarks of a reply sit beside its dot and do the same. Lines and dots
+   * are one heatmap of recency: a reply written just now is red, one from the
+   * last hour yellow, and they cool to grey over a week; a line shades from
+   * one reply's colour to the next, and a branch has the colour of the moment
+   * its thread was opened. Each line starts
    * with the session's label, which opens the session: a thread is titled with
    * the passage it quotes, its question beside it as a pill. The canvas scrolls
    * natively (so touch panning works) and scales with the zoom controls; the
@@ -30,16 +35,20 @@
   const STATUS_LABELS = Object.freeze({ busy: "working", unread: "new reply", idle: "running", dormant: "" });
 
   const uiActions = getUiActionRegistry();
+  const HEAT_GLOW = 0.75;
   let zoom = $state(1);
 
-  const layout = $derived(layoutThreadTimeline($threadView, { currentSessionKey: $threadView.sessionKey }));
+  const layout = $derived(layoutThreadTimeline($threadView, { currentSessionKey: $threadView.sessionKey, now: Date.now() }));
   const canvasWidth = $derived(layout.width + PADDING_PX * 2);
   const canvasHeight = $derived(layout.height + PADDING_PX * 2);
   const unread = $derived(unreadAnswers($threadView));
   const zoomLabel = $derived(`${Math.round(zoom * 100)}%`);
   const nodes = $derived(new Map(layout.nodes.map((node) => [node.id, { ...node, title: nodeTitle(node), meta: nodeMeta(node) }])));
-  const heads = $derived(layout.rows.filter((row) => row.type === "head").map((row) => ({ ...row, node: nodes.get(row.nodeId) })));
-  const replies = $derived(layout.rows.filter((row) => row.type === "reply").map((row) => ({ ...row, title: replyTitle(row, nodes.get(row.nodeId)) })));
+  const heads = $derived(layout.rows.filter((row) => row.type === "head").map((row) => ({ ...row, node: nodes.get(row.nodeId), color: heatColor(row.heat) })));
+  const lanes = $derived(layout.lanes.map((lane) => ({ ...lane, shade: `linear-gradient(to bottom, ${heatColor(lane.from)}, ${heatColor(lane.to)})` })));
+  const edges = $derived(layout.edges.map((edge) => ({ ...edge, color: heatColor(edge.heat) })));
+  const replies = $derived(layout.rows.filter((row) => row.type === "reply").map((row) => ({ ...row, title: replyTitle(row, nodes.get(row.nodeId)), color: heatColor(row.heat) })));
+  const heated = $derived(layout.rows.some((row) => row.heat !== null));
 
   function nodeMeta(node) {
     const bookmarks = bookmarkCountLabel(node.bookmarks);
@@ -56,7 +65,17 @@
   function replyTitle(row, node) {
     const where = node.kind === "root" ? "the main conversation" : `“${node.label}”`;
     const threads = row.threads ? ` · ${row.threads} thread${row.threads === 1 ? "" : "s"}` : "";
-    return `Go to reply ${row.ordinal} of ${row.of} in ${where}${threads}`;
+    const age = row.timestamp === null ? "" : ` · ${formatRelativeTime(row.timestamp)}`;
+    return `Go to reply ${row.ordinal} of ${row.of} in ${where}${age}${threads}`;
+  }
+
+  /** Cold grey up to yellow at the middle of the scale, then on to red; a neutral grey when the time is unknown. */
+  function heatColor(heat) {
+    if (heat === null) return "var(--heat-none)";
+    const percent = (share) => `${Math.round(share * 100)}%`;
+    return heat < 0.5
+      ? `color-mix(in srgb, var(--yellow) ${percent(heat * 2)}, var(--heat-cold))`
+      : `color-mix(in srgb, var(--red) ${percent(heat * 2 - 1)}, var(--yellow))`;
   }
 
   const open = (node) => uiActions.invoke(THREAD_NAVIGATE_ACTION, { sessionKey: node.sessionKey });
@@ -70,6 +89,11 @@
 <div class="thread-tree">
   <!-- Always reachable: on a phone the tree fills the screen, leaving no backdrop to tap and no Escape key. -->
   <div class="thread-tree-bar">
+    {#if heated}
+      <span class="thread-heat-legend" title="Colour tells how recently a reply was written: red within the last minute, yellow within the hour, grey after a week">
+        older <span class="thread-heat-scale" aria-hidden="true"></span> recent
+      </span>
+    {/if}
     {#if nodes.size > 1}
       <div class="thread-tree-controls" role="group" aria-label="Zoom">
         <button type="button" aria-label="Zoom out" disabled={zoom <= ZOOM_MIN} onclick={zoomOut}>−</button>
@@ -104,19 +128,28 @@
         <div class="thread-tree-canvas" style:width={`${canvasWidth}px`} style:height={`${canvasHeight}px`} style:transform={`scale(${zoom})`}>
           <svg class="thread-tree-edges" width={canvasWidth} height={canvasHeight} aria-hidden="true">
             <g transform={`translate(${PADDING_PX} ${PADDING_PX})`}>
-              {#each layout.lanes as lane (lane.id)}
-                <line class={`tone-${lane.tone}`} class:current={lane.current} x1={lane.x} y1={lane.y1} x2={lane.x} y2={lane.y2} />
-              {/each}
-              {#each layout.edges as edge (edge.id)}
-                <path class={`tone-${edge.tone}`} d={edge.path} />
+              {#each edges as edge (edge.id)}
+                <path style:stroke={edge.color} d={edge.path} />
               {/each}
             </g>
           </svg>
+          {#each lanes as lane (lane.id)}
+            <span
+              class="thread-lane"
+              class:current={lane.current}
+              style:left={`${lane.x + PADDING_PX}px`}
+              style:top={`${lane.y1 + PADDING_PX}px`}
+              style:height={`${lane.y2 - lane.y1}px`}
+              style:background={lane.shade}
+              aria-hidden="true"
+            ></span>
+          {/each}
           {#each heads as head (head.id)}
-            <span class={`thread-head-mark tone-${head.tone}`} class:current={head.node.current} style:left={`${head.x + PADDING_PX}px`} style:top={`${head.y + PADDING_PX}px`} aria-hidden="true"></span>
+            <span class="thread-head-mark" class:current={head.node.current} style:--lane={head.color} style:left={`${head.x + PADDING_PX}px`} style:top={`${head.y + PADDING_PX}px`} aria-hidden="true"></span>
             <button
               type="button"
-              class={`thread-node ${head.node.kind} status-${head.node.status} tone-${head.tone}`}
+              class={`thread-node ${head.node.kind} status-${head.node.status}`}
+              style:--lane={head.color}
               class:current={head.node.current}
               aria-current={head.node.current ? "page" : undefined}
               title={head.node.title}
@@ -138,9 +171,11 @@
           {#each replies as reply (reply.id)}
             <button
               type="button"
-              class={`thread-reply-dot tone-${reply.tone}`}
+              class="thread-reply-dot"
               class:branching={reply.threads > 0}
               class:bookmarked={reply.bookmarks.length > 0}
+              class:hot={reply.heat !== null && reply.heat >= HEAT_GLOW}
+              style:--lane={reply.color}
               aria-label={reply.title}
               title={reply.title}
               style:left={`${reply.x + PADDING_PX}px`}
@@ -172,6 +207,8 @@
 
 <style>
   .thread-tree {
+    --heat-cold: color-mix(in srgb, var(--muted) 55%, var(--border));
+    --heat-none: color-mix(in srgb, var(--text) 62%, var(--border));
     display: flex;
     min-height: 0;
     flex: 1;
@@ -275,6 +312,22 @@
     gap: 12px;
   }
 
+  .thread-heat-legend {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-inline-end: auto;
+    color: var(--muted);
+    font-size: 11px;
+  }
+
+  .thread-heat-scale {
+    width: 72px;
+    height: 8px;
+    border-radius: 999px;
+    background: linear-gradient(to right, var(--heat-cold), var(--yellow), var(--red));
+  }
+
   .thread-tree-close {
     display: grid;
     width: 32px;
@@ -343,25 +396,24 @@
     transform-origin: 0 0;
   }
 
-  /* One colour per line: the main conversation's, then five that threads take in turn. */
-  .tone-0 { --lane: color-mix(in srgb, var(--text) 62%, var(--border)); }
-  .tone-1 { --lane: var(--accent); }
-  .tone-2 { --lane: var(--green); }
-  .tone-3 { --lane: var(--yellow); }
-  .tone-4 { --lane: var(--red); }
-  .tone-5 { --lane: color-mix(in srgb, var(--accent) 50%, var(--green)); }
-
   .thread-tree-edges { position: absolute; inset: 0; }
 
-  .thread-tree-edges line,
   .thread-tree-edges path {
     fill: none;
-    stroke: var(--lane);
     stroke-linecap: round;
     stroke-width: 2;
   }
 
-  .thread-tree-edges line.current { stroke-width: 3; }
+  /* A stretch of a session's line, shaded from the colour of the mark above to the one below. */
+  .thread-lane {
+    position: absolute;
+    width: 2px;
+    border-radius: 1px;
+    transform: translateX(-50%);
+    pointer-events: none;
+  }
+
+  .thread-lane.current { width: 3px; }
 
   /* Where a line starts: a ring beside the session's label. */
   .thread-head-mark {
@@ -405,6 +457,7 @@
   }
 
   .thread-reply-dot.branching::before { width: 14px; height: 14px; }
+  .thread-reply-dot.hot::before { box-shadow: 0 0 0 2px color-mix(in srgb, var(--bg) 55%, var(--panel)), 0 0 9px 2px var(--lane); }
   .thread-reply-dot.bookmarked::before { border: 2px solid var(--yellow); }
   .thread-reply-dot:hover::before { transform: scale(1.5); }
   .thread-reply-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
