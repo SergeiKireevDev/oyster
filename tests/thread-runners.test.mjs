@@ -147,6 +147,40 @@ test("a thread runner keeps its fork source until the harness reports the sessio
   assert.equal(state.runners.get(runner.id), runner);
 });
 
+test("a forked session is saved from the server once the harness has written it", async (t) => {
+  const attempts = [];
+  let written = false;
+  const { manager } = await setup(t, { saveForkedSession: async (runner) => { attempts.push(runner.sessionId); return written; } });
+  const state = (id, data = {}) => `${JSON.stringify({ type: "response", id, command: "get_state", success: true, data: { sessionId: "fork-1", ...data } })}\n`;
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const sessionRef = { backend: "sqlite", id: "fork-1", storagePath: SQLITE_PATH };
+  const runner = await manager.spawnRunner({ dir: "/workspace", sessionRef, autostart: false, sessionInitialized: false, forkSource: { sessionId: "parent-1", entryId: "leaf", model: null } });
+  await manager.startRunner(runner);
+
+  runner.proc.stdout.write(state("a", { sessionInitialized: false }));
+  await settle();
+  assert.deepEqual(attempts, [], "nothing to save before the fork exists");
+
+  // The harness reports the session before it has written the fork: try again on the next report.
+  runner.proc.stdout.write(state("b"));
+  await settle();
+  assert.deepEqual(attempts, ["fork-1"]);
+  written = true;
+  runner.proc.stdout.write(state("c"));
+  await settle();
+  assert.deepEqual(attempts, ["fork-1", "fork-1"]);
+  runner.proc.stdout.write(state("d"));
+  await settle();
+  assert.deepEqual(attempts, ["fork-1", "fork-1"], "a saved fork is not saved again");
+
+  // An ordinary session is never a fork to save.
+  const plain = await manager.spawnRunner({ dir: "/workspace", sessionRef: { ...sessionRef, id: "plain-1" }, autostart: false });
+  await manager.startRunner(plain);
+  plain.proc.stdout.write(`${JSON.stringify({ type: "response", id: "e", command: "get_state", success: true, data: { sessionId: "plain-1" } })}\n`);
+  await settle();
+  assert.deepEqual(attempts, ["fork-1", "fork-1"]);
+});
+
 function launchArgs(driver, runner) {
   let spawned = null;
   const instance = driver({ spawnImpl: (bin, args, options) => { spawned = { bin, args, options }; return fakeProcess(); } });

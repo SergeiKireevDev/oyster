@@ -29,6 +29,7 @@ function setup({ sessionOperations = null } = {}) {
     usageAnalytics: (options) => ({ bucket: options.bucket, total: { requests: 3, cost: 1.25 }, models: [], series: [] }),
   };
   const runnerRef = { backend: "sqlite", id: "root", storagePath };
+  const recover = { handler: () => false };
   const lifecycle = [];
   const owners = new Map();
   let nextOwnerId = 1;
@@ -63,10 +64,11 @@ function setup({ sessionOperations = null } = {}) {
     runners: { stopRunner: (runner) => lifecycle.push(["stop", runner.id]), runnersChanged: () => lifecycle.push(["changed"]) },
     resources: { closeTunnel() {}, releaseSessionRoutines: (_state, id) => { lifecycle.push(["release", id]); return ["routine"]; } },
     sessionOperations,
+    recoverMissingSession: (reference) => recover.handler(reference),
     resolvePath: (path) => path,
     now: () => Date.parse("2026-01-08T00:00:00Z"),
   });
-  return { routes, codec, sessions, state, lifecycle, owners };
+  return { routes, codec, sessions, state, lifecycle, owners, catalog, recover };
 }
 
 test("SQLite usage analytics validates and forwards range aggregation", async () => {
@@ -143,6 +145,45 @@ test("SQLite session archive route cascades archive and unarchive through descen
   for (const id of ["root", "fork", "nested"]) {
     assert.equal(afterUnarchive.body.sessions.find((session) => session.id === id).archived, false);
   }
+});
+
+test("SQLite transcript reads mirror a session a live runner holds but the store lacks", async () => {
+  const { routes, codec, catalog, recover } = setup();
+  const key = codec.serialize({ backend: "sqlite", id: "fresh-thread", storagePath: "/agent/sessions.sqlite" });
+  const stored = new Set();
+  const read = (kind) => (id) => {
+    if (id === "fresh-thread" && !stored.has(id)) throw new Error(`SQLite session not found: ${id}`);
+    return kind === "entries" ? { sessionId: id, leafId: "a", entries: [] } : { sessionId: id, messages: [{ role: "assistant", content: id }] };
+  };
+  catalog.entries = read("entries");
+  catalog.messages = read("messages");
+
+  // No runner holds it: the miss is reported as before.
+  const missing = response();
+  await routes["GET /session-entries"]({}, missing, new URL(`http://localhost/session-entries?key=${key}`));
+  assert.equal(missing.status, 500);
+  assert.match(missing.body.error, /SQLite session not found: fresh-thread/);
+
+  const recovered = [];
+  recover.handler = async (reference) => { recovered.push(reference.id); stored.add(reference.id); return true; };
+  const entries = response();
+  await routes["GET /session-entries"]({}, entries, new URL(`http://localhost/session-entries?key=${key}`));
+  assert.equal(entries.status, 200);
+  assert.equal(entries.body.sessionId, "fresh-thread");
+
+  stored.clear();
+  const messages = response();
+  await routes["GET /session-messages"]({}, messages, new URL(`http://localhost/session-messages?key=${key}`));
+  assert.equal(messages.status, 200);
+  assert.equal(messages.body.messages[0].content, "fresh-thread");
+  assert.deepEqual(recovered, ["fresh-thread", "fresh-thread"]);
+
+  // Other failures are not retried.
+  catalog.entries = () => { throw new Error("database is locked"); };
+  const locked = response();
+  await routes["GET /session-entries"]({}, locked, new URL(`http://localhost/session-entries?key=${key}`));
+  assert.equal(locked.status, 500);
+  assert.deepEqual(recovered, ["fresh-thread", "fresh-thread"]);
 });
 
 test("SQLite routes resolve lookup, entries, messages, folders, and search by key", async () => {
