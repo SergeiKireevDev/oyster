@@ -493,7 +493,13 @@ export function createThreadService({
     if (driver.threadFork === "entry") {
       const forkIndex = forkPointIndex(messages, anchorIndex);
       const forkEntryId = messages[forkIndex].entryId;
-      const sessionRef = await forkEntrySession(parentRef, { entryId: forkEntryId, cwd });
+      let sessionRef;
+      try { sessionRef = await forkEntrySession(parentRef, { entryId: forkEntryId, cwd }); }
+      catch (error) {
+        // Name the fork that failed for the log; the store's own message may only name another entry.
+        if (error && typeof error === "object") error.fork = { sessionId: parentRef.id, anchorEntryId: messages[anchorIndex].entryId, forkEntryId };
+        throw error;
+      }
       const inherited = messages.slice(0, forkIndex + 1);
       // The store's own count of the fresh fork is the exact baseline for "messages since".
       const inheritedMessages = (await sessionSummary(sessionRef))?.messageCount ?? inherited.length;
