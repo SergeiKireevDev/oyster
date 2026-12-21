@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createClaudeTranscriptSink } from "../server/persistence/claudeTranscriptSink.mjs";
+import { createClaudeRunnerSessions, createClaudeTranscriptSink } from "../server/persistence/claudeTranscriptSink.mjs";
 import { createSqliteSessionCatalog } from "../server/sessions/sqliteCatalog.mjs";
 
 const PI_BIN = process.env.PI_BIN ?? new URL("../pi/packages/coding-agent/dist/cli.js", import.meta.url).pathname;
@@ -92,4 +92,28 @@ test("Claude JSONL sink tolerates missing transcripts and incomplete appended li
   const result = await sink.sync({ sessionId, cwd: root });
   assert.equal(result.messageCount, 1);
   assert.equal(result.appended, 1);
+});
+
+test("live Claude Code runners' sessions are mirrored on request, others are left alone", async () => {
+  const synced = [];
+  const found = new Set(["written"]);
+  const sink = { sync: async (options) => { synced.push(options); return { found: found.has(options.sessionId) }; } };
+  const reference = (id) => ({ backend: "sqlite", id, storagePath: "/agent/sessions.sqlite" });
+  const runner = (id, harness = "claude-code") => ({ id: `r-${id}`, harness, dir: `/work/${id}`, sessionId: id, sessionRef: reference(id) });
+  const state = {
+    runners: new Map([runner("written"), runner("pending"), runner("other", "pi")].map((entry) => [entry.id, entry])),
+    sessionReferences: { equals: (left, right) => left.id === right.id && left.storagePath === right.storagePath },
+  };
+  const sessions = createClaudeRunnerSessions({ sink, state });
+
+  assert.equal(await sessions.recover(reference("written")), true);
+  assert.equal(await sessions.recover(reference("pending")), false, "the harness has not written it yet");
+  assert.equal(await sessions.recover(reference("other")), false, "only Claude Code keeps its own transcript");
+  assert.equal(await sessions.recover(reference("unheld")), false);
+  assert.deepEqual(synced, [{ sessionId: "written", cwd: "/work/written" }, { sessionId: "pending", cwd: "/work/pending" }]);
+  assert.equal(await sessions.save(state.runners.get("r-written")), true);
+
+  // Without a sink (no Claude Code, or no SQLite store) there is nothing to mirror into.
+  assert.equal(await createClaudeRunnerSessions({ sink: null, state }).recover(reference("written")), false);
+  assert.throws(() => createClaudeRunnerSessions({ sink, state: null }), TypeError);
 });
