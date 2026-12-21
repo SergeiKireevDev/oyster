@@ -130,7 +130,7 @@ async function setup(t, { extraDrivers = [] } = {}) {
     await session.close();
     return entryIds;
   }
-  return { root, databasePath, appStore, catalog, state, threads, sent, spawned, reference, createSession, sessionReferences };
+  return { root, databasePath, appStore, catalog, state, threads, sent, spawned, reference, createSession, sessionReferences, repository };
 }
 
 test("creating a thread forks the session at the quoted reply and asks the question there", sqliteContract, async (t) => {
@@ -170,6 +170,37 @@ test("creating a thread forks the session at the quoted reply and asks the quest
   assert.equal(threads.boundaryIndex(fork.messages, row), 3);
   assert.equal(await threads.findBySession(reference("root")), null);
   assert.equal(state.runners.size, 1);
+});
+
+test("a thread opens on a reply behind a compaction and keeps the whole transcript", sqliteContract, async (t) => {
+  const { catalog, threads, reference, repository, root } = await setup(t);
+  const source = await repository.create({ id: "root", cwd: root });
+  const append = (message) => source.appendMessage({ ...message, timestamp: Date.now() });
+  const earlierId = await append(user("earlier"));
+  await append(assistant("calls a tool", ["call-1"]));
+  await append(toolResult("call-1"));
+  const keptId = await append(assistant("first kept"));
+  await source.appendCompaction("summary", keptId, 500);
+  const quotedId = await append(assistant("quote here"));
+  await append(user("later"));
+  await source.close();
+
+  const entryIds = async (sessionId) => (await catalog.messages(sessionId)).messages.map((message) => message.entryId).filter(Boolean);
+  const before = await entryIds("root");
+
+  // Not the tip: the copied path used to start at the compaction's first kept entry, whose parent was left out.
+  const created = await threads.create(reference("root"), { anchorEntryId: quotedId, quote: "quote here", question: "why" });
+  const inherited = await entryIds(created.thread.sessionId);
+  assert.deepEqual(inherited, before.slice(0, before.indexOf(quotedId) + 1));
+  assert.equal(inherited[0], earlierId);
+  assert.deepEqual(await entryIds("root"), before, "the source is untouched");
+
+  // A reply before the compaction, and a thread inside the thread.
+  const early = await threads.create(reference("root"), { anchorEntryId: keptId, quote: "first kept", question: "what" });
+  assert.equal((await entryIds(early.thread.sessionId)).at(-1), keptId);
+  const nested = await threads.create(reference(created.thread.sessionId), { anchorEntryId: quotedId, quote: "quote here", question: "how" });
+  assert.deepEqual(await entryIds(nested.thread.sessionId), inherited);
+  assert.equal((await threads.list()).length, 3);
 });
 
 test("bookmarks belong to the session they quote, list with its family, and count towards its root", sqliteContract, async (t) => {
