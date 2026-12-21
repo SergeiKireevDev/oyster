@@ -471,6 +471,13 @@ export function createThreadService({
     return sessionReferences.validate({ backend: "jsonl", id: fork.id, storagePath: fork.path });
   }
 
+  /** The summary of a live Claude Code session once its own transcript has been mirrored into the store. */
+  async function savedAfterSync(sessionRef, runner) {
+    if (runner?.harness !== "claude-code" || !runner.dir || !syncClaudeTranscript) return null;
+    try { await syncClaudeTranscript({ sessionId: sessionRef.id, cwd: runner.dir }); } catch { return null; }
+    return sessionSummary(sessionRef);
+  }
+
   async function parentTranscript(parentRef, { harness, cwd }) {
     // Claude Code writes its own transcript; pull the latest records in first so
     // the anchor of a just-finished reply is known to the catalog.
@@ -512,7 +519,8 @@ export function createThreadService({
     const { question, quote, text, anchorEntryId, model, thinkingLevel } = parseCreateInput(input);
     const { spawnRunner, sendToRunner, runnerInfo, runnersChanged, srvId } = runnerOperations;
     const parentRunner = findRunner(parentRef);
-    const saved = await sessionSummary(parentRef);
+    // A thread that has just forked may not be mirrored into the store yet.
+    const saved = await sessionSummary(parentRef) ?? await savedAfterSync(parentRef, parentRunner);
     if (!saved) throw threadError(HTTP_NOT_FOUND, "this session has no saved history to fork yet");
     const harness = parentRunner?.harness ?? saved.harness ?? runnerDrivers.defaultId;
     if (!runnerDrivers.has(harness)) throw threadError(HTTP_CONFLICT, `the ${harness} harness is not available`);

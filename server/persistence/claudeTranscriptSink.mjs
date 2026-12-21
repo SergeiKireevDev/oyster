@@ -6,6 +6,8 @@ import { claudeRecordsToSessionEntries, parseClaudeJsonl } from "../runner-drive
 
 import { requireTrimmedNonEmptyString as requiredString } from "../validation.mjs";
 
+const CLAUDE_CODE_HARNESS = "claude-code";
+
 function repositoryModuleCandidates(piBin) {
   const executable = realpathSync(requiredString(piBin, "pi executable"));
   const dist = dirname(executable);
@@ -98,7 +100,7 @@ export function createClaudeTranscriptSink({
       session = await repo.openById(id);
     } catch (error) {
       if (error?.code !== "not_found" && !/not found/i.test(String(error?.message))) throw error;
-      session = await repo.create({ cwd: workdir, id, metadata: { harness: "claude-code", externalSessionId: id, importedFrom: path } });
+      session = await repo.create({ cwd: workdir, id, metadata: { harness: CLAUDE_CODE_HARNESS, externalSessionId: id, importedFrom: path } });
       created = true;
     }
 
@@ -112,7 +114,7 @@ export function createClaudeTranscriptSink({
     if (!prefixMatches) {
       await session.close();
       await repo.deleteById(id);
-      session = await repo.create({ cwd: workdir, id, metadata: { harness: "claude-code", externalSessionId: id, importedFrom: path } });
+      session = await repo.create({ cwd: workdir, id, metadata: { harness: CLAUDE_CODE_HARNESS, externalSessionId: id, importedFrom: path } });
       existing = [];
       created = true;
     }
@@ -149,6 +151,30 @@ export function createClaudeTranscriptSink({
       return operation.finally(() => { if (pending.get(id) === operation) pending.delete(id); });
     },
   });
+}
+
+/**
+ * Mirror the sessions live Claude Code runners hold into the session store.
+ * Claude Code keeps a session in its own transcript file, so a session a runner
+ * has only just created (a thread forking on its first launch) is otherwise
+ * unknown to the store until a browser asks for a sync.
+ */
+export function createClaudeRunnerSessions({ sink, state }) {
+  if (!state || typeof state !== "object") throw new TypeError("runner state is required");
+  /** Whether the runner's session is now in the store. */
+  async function save(runner) {
+    if (!sink || runner?.harness !== CLAUDE_CODE_HARNESS || !runner.sessionId || !runner.dir) return false;
+    return Boolean((await sink.sync({ sessionId: runner.sessionId, cwd: runner.dir })).found);
+  }
+  /** Mirror the session behind `reference` when a live runner holds it. */
+  async function recover(reference) {
+    // The runner manager fills the state after this is composed, so it is read on each call.
+    for (const runner of state.runners?.values() ?? []) {
+      if (runner.sessionRef && state.sessionReferences.equals(runner.sessionRef, reference)) return save(runner);
+    }
+    return false;
+  }
+  return Object.freeze({ save, recover });
 }
 
 export { findNamedFile, repositoryModuleCandidates, defaultRepositoryFactory };

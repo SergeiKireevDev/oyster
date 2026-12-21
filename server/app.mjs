@@ -84,7 +84,7 @@ export async function buildCandidate(stableState, { generation = Symbol("applica
   } = await import(bust("sessions.mjs"));
   const { createThreadService } = await import(bust("threads.mjs"));
   const { createRunnerManager } = await import(bust("runners.mjs")); const { createSubagentService } = await import(bust("subagents.mjs")); const { createLoopService } = await import(bust("loops.mjs"));
-  const { createMcpSettings, createMcpSettingsRoutes } = await import(bust("mcp-settings.mjs")); const { createConfiguredRunnerDrivers } = await import(bust("runner-drivers/configured.mjs")); const { createClaudeTranscriptSink } = await import(bust("persistence/claudeTranscriptSink.mjs"));
+  const { createMcpSettings, createMcpSettingsRoutes } = await import(bust("mcp-settings.mjs")); const { createConfiguredRunnerDrivers } = await import(bust("runner-drivers/configured.mjs")); const { createClaudeTranscriptSink, createClaudeRunnerSessions } = await import(bust("persistence/claudeTranscriptSink.mjs"));
   const { createSessionReferenceCodec, createSessionRequestResolver } = await import(bust("session-references.mjs"));
   const { createSessionOperations } = await import(bust("session-operations.mjs"));
   const { createPiCredentialService } = await import(bust("pi-credential-service.mjs")); const { createClaudeOAuthCredentialSink } = await import(bust("claude-oauth-credential-sink.mjs")); const { createCodexOAuthCredentialSink } = await import(bust("codex-oauth-credential-sink.mjs")); const { createGeminiOAuthCredentialSink } = await import(bust("gemini-oauth-credential-sink.mjs")); const { createAmpOAuthCredentialSink } = await import(bust("amp-oauth-credential-sink.mjs")); const { createClaudeOAuthRefreshService } = await import(bust("claude-oauth-refresh-service.mjs")); const { createPiOAuthFlowService } = await import(bust("pi-oauth-flow-service.mjs")); const { createRestartActiveRunners } = await import(bust("runner-restart-service.mjs")); const { createSubscriptionUsageService } = await import(bust("subscription-usage-service.mjs"));
@@ -138,10 +138,10 @@ export async function buildCandidate(stableState, { generation = Symbol("applica
   const deleteOwnedSession = createSessionDeletionWorkflow({ appStore, ensureSessionOwner });
   const webPushService = await createWebPushService({ repository: appStore.repositories.webPush });
   const { createOpenRouterRouting } = await import(bust("openrouter-routing.mjs")); const openRouterRouting = await createOpenRouterRouting({ repository: appStore.repositories.settings, config }); const runnerDrivers = createConfiguredRunnerDrivers({ config, piProcesses: state.piProcesses, openRouterRouting, mcpSettings });
-  const claudeTranscriptSink = config.CLAUDE_CODE_BIN && config.SQLITE_PATH ? createClaudeTranscriptSink({ projectsDir: config.CLAUDE_CODE_PROJECTS_DIR, sqlitePath: config.SQLITE_PATH, piBin: config.PI_BIN }) : null;
+  const claudeTranscriptSink = config.CLAUDE_CODE_BIN && config.SQLITE_PATH ? createClaudeTranscriptSink({ projectsDir: config.CLAUDE_CODE_PROJECTS_DIR, sqlitePath: config.SQLITE_PATH, piBin: config.PI_BIN }) : null; const claudeRunnerSessions = createClaudeRunnerSessions({ sink: claudeTranscriptSink, state });
   const oauthRefreshByHarness = new Map(); // populated below after credential services are composed
   let threadService = null; // composed after the runner manager, whose listings describe thread lineage through it
-  const runners = await createRunnerManager(state, { appStore, ensureSessionOwner, describeRunner: (runner) => threadService?.describeRunner(runner) ?? null, notifyRunnerEvent: webPushService.handleRunnerEvent, unarchiveSession: (rootReference) => setSessionFamilyArchived({ state, catalog: state.sessionCatalog, rootReference, archived: false, includeAncestors: true }), onHarnessAuthFailure: (runner, event) => oauthRefreshByHarness.get(runner.harness)?.recover({ reason: `${event.reason}:${runner.id}` }), runnerDrivers, guardCallback: scope.guard });
+  const runners = await createRunnerManager(state, { appStore, ensureSessionOwner, saveForkedSession: claudeRunnerSessions.save, describeRunner: (runner) => threadService?.describeRunner(runner) ?? null, notifyRunnerEvent: webPushService.handleRunnerEvent, unarchiveSession: (rootReference) => setSessionFamilyArchived({ state, catalog: state.sessionCatalog, rootReference, archived: false, includeAncestors: true }), onHarnessAuthFailure: (runner, event) => oauthRefreshByHarness.get(runner.harness)?.recover({ reason: `${event.reason}:${runner.id}` }), runnerDrivers, guardCallback: scope.guard });
   const {
     runnerInfo, listRunnerInfo, replayRunnerEvents, runnersChanged,
     spawnRunner, startRunner, stopRunner, sendToRunner, requestRunnerUi, observeRunner, acknowledgeRunnerAttention,
@@ -224,7 +224,7 @@ export async function buildCandidate(stableState, { generation = Symbol("applica
     resources: { closeTunnel, closeSessionHublots, listTunnels, stopSessionRoutines, deleteSessionRoutines },
     sessionOperations: state.sessionOperations,
     deleteOwnedSession,
-    threads: threadService,
+    threads: threadService, recoverMissingSession: claudeRunnerSessions.recover,
   });
   const threadRoutes = createThreadRoutes({ state, requestContext, threads: threadService, deleteSession: (sessionKey) => dispatchRoute(routeTable, "DELETE", `/session?key=${encodeURIComponent(sessionKey)}`) });
 

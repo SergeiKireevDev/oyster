@@ -48,6 +48,7 @@ import { validateRunnerDriver } from "./runner-drivers/contract.mjs";
 import { createRunnerDriverRegistry, validateRunnerDriverRegistry } from "./runner-drivers/registry.mjs";
 import { SESSION_TITLE_MESSAGE_LIMIT, summarizeSessionTitle } from "./session-titles.mjs";
 import { normalizeLastEventId, sseDataFrame } from "./sse.mjs";
+import { errorMessage } from "./errors.mjs";
 
 const RUNNER_BUFFER_MAX = 400;
 const RUNNER_EVENT_MAX_BYTES = BYTES_PER_KIBIBYTE * BYTES_PER_KIBIBYTE;
@@ -102,7 +103,7 @@ const ORPHAN_REAP_INTERVAL_MS = ORPHAN_REAP_INTERVAL_MINUTES * SECONDS_PER_MINUT
 
 export const RUNNER_EPHEMERAL_FIELDS = Object.freeze([
   "proc", "stdoutReader", "driverEmit", "driverRuntime", "busy", "resumeId", "resumeQueue", "resumeTimer", "startTimer",
-  "lastSpawnAt", "lastLineAt", "lastActivityAt", "probeSentAt", "probeMisses", "watchdogOk", "forkSource",
+  "lastSpawnAt", "lastLineAt", "lastActivityAt", "probeSentAt", "probeMisses", "watchdogOk", "forkSource", "forkUnsaved",
   "titleProcess", "titleSessionId", "titleLoadingSessionId", "initialArgs", "eventListeners", "subagentStatus",
   "pendingExtensionUiRequestIds",
 ]);
@@ -265,10 +266,12 @@ export async function createRunnerManager(state, {
   runnerDriver: configuredRunnerDriver = null,
   runnerDrivers: configuredRunnerDrivers = null,
   describeRunner = null,
+  saveForkedSession = null,
   maxIdleMs = MAX_IDLE_RUNNER_MS,
 } = {}) {
   validateRunnerManagerInputs({ state, guardCallback, setTimer, clearTimer, notifyRunnerEvent, onHarnessAuthFailure });
   if (describeRunner !== null && typeof describeRunner !== "function") throw new TypeError("runner describer must be a function or null");
+  if (saveForkedSession !== null && typeof saveForkedSession !== "function") throw new TypeError("forked session saver must be a function or null");
   if (!Number.isFinite(maxIdleMs) || maxIdleMs <= 0) throw new RangeError("runner idle limit must be a positive finite number");
   if (appStore === undefined) appStore = state.appStore;
   const { serverEvent, sessionReferences } = state;
@@ -549,7 +552,10 @@ export async function createRunnerManager(state, {
     runner.sessionName = d.sessionName ?? null;
     runner.sessionInitialized = transition.sessionInitialized;
     // The fork exists once the harness reports the session; later launches resume it.
-    if (transition.sessionInitialized) runner.forkSource = null;
+    if (transition.sessionInitialized && runner.forkSource) {
+      runner.forkSource = null;
+      runner.forkUnsaved = true;
+    }
     if (transition.changed) {
       if (transition.provisionalReference && nextReference) {
         await appStore?.repositories?.sessions?.reidentify?.(transition.provisionalReference, nextReference);
@@ -558,7 +564,25 @@ export async function createRunnerManager(state, {
     }
     runner.busy = !!(d.isStreaming || d.isCompacting);
     if (transition.changed) runnersChanged(runner);
+    saveForkedSessionSoon(runner);
     void maybeTitleSession(runner, d);
+  }
+
+  /**
+   * A harness that forks on its first launch keeps the new session in its own
+   * files. Copy it into the session store from here, so the thread can be read
+   * by key without waiting for a browser to mirror it. The harness may not have
+   * written the fork yet, so this is retried on every state report until it is found.
+   */
+  function saveForkedSessionSoon(runner) {
+    if (!saveForkedSession || runner.forkUnsaved !== true) return;
+    runner.forkUnsaved = "saving";
+    Promise.resolve().then(() => saveForkedSession(runner)).then((saved) => {
+      runner.forkUnsaved = !saved;
+    }, (error) => {
+      runner.forkUnsaved = true;
+      console.error(`[oyster] cannot save forked session of runner ${runner.id}: ${errorMessage(error)}`);
+    });
   }
 
   async function handleResponseEvent(runner, msg) {

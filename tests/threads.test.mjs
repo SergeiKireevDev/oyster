@@ -83,7 +83,7 @@ function fakeDriver(id, threadFork, sqlitePath) {
   };
 }
 
-async function setup(t, { extraDrivers = [] } = {}) {
+async function setup(t, { extraDrivers = [], syncClaudeTranscript = null } = {}) {
   const root = mkdtempSync(join(tmpdir(), "oyster-threads-"));
   const databasePath = join(root, "sessions.sqlite");
   const { CodingAgentSqliteSessionRepository } = await import(SQLITE_REPOSITORY_MODULE);
@@ -104,7 +104,7 @@ async function setup(t, { extraDrivers = [] } = {}) {
   const spawned = [];
   let nextId = 0;
   const threads = createThreadService({
-    state, appStore, catalog, runnerDrivers,
+    state, appStore, catalog, runnerDrivers, syncClaudeTranscript,
     sessionOperations: createSessionOperations({ config: { PI_BIN: LOCAL_PI }, sessionReferences }),
     ensureSessionOwner: createSessionOwnerResolver({ appStore, sessionReferences, sessionCatalog: catalog }),
     now: () => "2026-11-22T10:00:00.000Z",
@@ -286,6 +286,33 @@ test("harnesses that copy whole sessions fork from the tip on first launch", sql
     threads.create(reference("no-fork"), { anchorEntryId: "x", quote: "hello", question: "why" }),
     (error) => error.status === 409 && /cannot be forked into threads/.test(error.message),
   );
+});
+
+test("a thread can be opened inside a Claude Code session the store has not mirrored yet", sqliteContract, async (t) => {
+  const synced = [];
+  const sync = { run: async () => {} };
+  const { threads, reference, createSession, state } = await setup(t, {
+    extraDrivers: [["claude-code", "tip"]],
+    syncClaudeTranscript: async (options) => { synced.push(options); await sync.run(options); },
+  });
+  const attempt = (anchorEntryId) => threads.create(reference("late"), { anchorEntryId, quote: "the plan", question: "why" });
+
+  // Nothing holds the session: there is nowhere to mirror it from.
+  await assert.rejects(attempt("x"), (error) => error.status === 404 && /no saved history/.test(error.message));
+  assert.deepEqual(synced, []);
+
+  // A live Claude Code runner holds it: its transcript is mirrored first, from the runner's folder.
+  state.runners.set("r-late", { id: "r-late", dir: "/claude/work", harness: "claude-code", sessionRef: reference("late"), busy: false, proc: {} });
+  await assert.rejects(attempt("x"), (error) => error.status === 404 && /no saved history/.test(error.message));
+  assert.deepEqual(synced, [{ sessionId: "late", cwd: "/claude/work" }]);
+
+  let anchorId;
+  sync.run = async () => {
+    if (!anchorId) [, anchorId] = await createSession("late", [user("plan"), assistant("the plan")], { harness: "claude-code", externalSessionId: "late" });
+  };
+  await assert.rejects(attempt("x"), (error) => error.status === 404 && /not saved in this session yet/.test(error.message));
+  const created = await attempt(anchorId);
+  assert.equal(created.thread.forkMode, "tip");
 });
 
 test("thread creation rejects unusable anchors and malformed requests", sqliteContract, async (t) => {

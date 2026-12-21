@@ -147,6 +147,7 @@ export function createSessionRoutes({
   sessionOperations = null,
   deleteOwnedSession = null,
   threads = null,
+  recoverMissingSession = null,
   resolvePath = resolve,
   unlinkFile = unlinkSync,
   now = () => Date.now(),
@@ -270,6 +271,19 @@ export function createSessionRoutes({
       } catch { return null; }
     }
     return sqlite ? null : sessionTargetFromSearch(url);
+  }
+
+  /**
+   * Read a session from the catalog. A session a live runner holds may exist only
+   * in its harness's own files so far; mirror it into the store and read again.
+   */
+  async function readSaved(url, read) {
+    try { return await read(); }
+    catch (error) {
+      const reference = recoverMissingSession && /not found/i.test(errorMessage(error)) ? requestedReference(url) : null;
+      if (!reference || !await recoverMissingSession(reference)) throw error;
+      return read();
+    }
   }
 
   /** The validated reference behind a `key=` request, when one was given. */
@@ -609,7 +623,7 @@ export function createSessionRoutes({
     "GET /session-entries": async (_req, res, url) => {
       const identity = requestedIdentity(url);
       if (!identity) { json(res, HTTP_NOT_FOUND, { error: "session not found" }); return; }
-      try { json(res, HTTP_OK, await catalog.entries(identity)); }
+      try { json(res, HTTP_OK, await readSaved(url, () => catalog.entries(identity))); }
       catch (error) { json(res, HTTP_INTERNAL_SERVER_ERROR, { error: `failed to parse session: ${errorMessage(error)}` }); }
     },
 
@@ -619,7 +633,7 @@ export function createSessionRoutes({
       const pageRequest = parseTranscriptPage(url);
       if (!pageRequest) { json(res, HTTP_BAD_REQUEST, { error: "invalid transcript page" }); return; }
       try {
-        const transcript = await catalog.messages(identity);
+        const transcript = await readSaved(url, () => catalog.messages(identity));
         const saved = transcript.sessionId ? await catalog.findById?.(transcript.sessionId) : null;
         attachNativeCodexState(transcript, saved);
         const thread = await threadTranscript(requestedReference(url), transcript);
