@@ -55,6 +55,39 @@ test("SQLite exact-entry fork delegates to pi and preserves parent identity", {
   assert.equal((await createSqliteSessionCatalog({ databasePath }).findById("forked")).parentSessionId, "source");
 });
 
+test("SQLite exact-entry fork behind a compaction keeps the ancestry and leaves nothing behind on failure", {
+  skip: SKIP_SQLITE_CONTRACT ? "PI_SQLITE_CONTRACT_TEST=skip" : false,
+}, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "pi-session-fork-compaction-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const databasePath = join(root, "sessions.sqlite");
+  const module = await import(SQLITE_REPOSITORY_MODULE);
+  const repository = new module.CodingAgentSqliteSessionRepository(databasePath);
+  const source = await repository.create({ id: "source", cwd: root });
+  const append = (role, text) => source.appendMessage({ role, content: [{ type: "text", text }], timestamp: Date.now() });
+  await append("user", "earlier");
+  const kept = await append("assistant", "first kept");
+  await source.appendCompaction("summary", kept, 500);
+  const quoted = await append("assistant", "quote here");
+  const tip = await append("user", "later");
+  await source.close();
+  const codec = createSessionReferenceCodec({ agentDir: root, sqlitePath: databasePath });
+  const operations = createSessionOperations({ config: { PI_BIN: LOCAL_PI }, sessionReferences: codec });
+  const reference = { backend: "sqlite", id: "source", storagePath: databasePath };
+  const catalog = createSqliteSessionCatalog({ databasePath });
+
+  await operations.forkSession(reference, { entryId: quoted, cwd: root, id: "mid" });
+  await operations.forkSession(reference, { entryId: tip, cwd: root, id: "tip" });
+  assert.equal((await catalog.entries("mid")).leafId, quoted);
+  assert.equal((await catalog.entries("tip")).leafId, tip);
+  assert.equal((await catalog.findById("mid")).messageCount, 3);
+  assert.equal((await catalog.findById("tip")).messageCount, 4);
+
+  await assert.rejects(operations.forkSession(reference, { entryId: "missing", cwd: root, id: "broken" }), /Entry missing not found/);
+  assert.equal(await catalog.findById("broken"), null);
+  assert.deepEqual((await catalog.list()).map((session) => session.id).sort(), ["mid", "source", "tip"]);
+});
+
 test("session operations validate their required dependencies", () => {
   const codec = createSessionReferenceCodec({ agentDir: "/agent" });
   assert.throws(() => createSessionOperations(), /config\.PI_BIN is required/);

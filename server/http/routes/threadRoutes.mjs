@@ -30,8 +30,19 @@ export function createThreadRoutes({ state, requestContext, threads, deleteSessi
 
   function fail(res, error, action) {
     const status = Number.isInteger(error?.status) ? error.status : HTTP_INTERNAL_SERVER_ERROR;
-    if (status === HTTP_INTERNAL_SERVER_ERROR) console.error(`[oyster] cannot ${action}: ${errorMessage(error)}`);
+    if (status === HTTP_INTERNAL_SERVER_ERROR) console.error(`[oyster] cannot ${action}: ${errorMessage(error)}${failureDetail(error)}`);
     json(res, status, { error: errorMessage(error) });
+  }
+
+  /** What an unexpected failure was working on, for the log only: identifiers and the stack, never quoted text. */
+  function failureDetail(error) {
+    const fork = error?.fork;
+    const parts = [
+      typeof error?.code === "string" ? `code=${error.code}` : null,
+      fork ? `session=${fork.sessionId} anchor=${fork.anchorEntryId} fork=${fork.forkEntryId}` : null,
+    ].filter(Boolean);
+    const context = parts.length ? ` (${parts.join(" ")})` : "";
+    return typeof error?.stack === "string" ? `${context}\n${error.stack}` : context;
   }
 
   return {
