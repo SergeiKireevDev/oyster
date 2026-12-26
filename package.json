@@ -42,11 +42,11 @@
     "@huggingface/transformers": "^4.3.2",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "katex": "^0.19.1",
-    "mermaid": "^12.3.0",
+    "mermaid": "^12.4.0",
     "pdfjs-dist": "^6.5.438",
     "sqlite3": "^6.0.1",
-    "web-push": "^3.6.7",
-    "ws": "^8.21.1",
+    "web-push": "^4.0.0",
+    "ws": "^8.23.1",
     "zod": "^4.5.4"
   },
   "overrides": {
